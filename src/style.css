@@ -80,3 +80,5 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b09; col
   #skills .btn { --sz: 46px !important; }
   #skills .label { display: none; }
 }
+#skills .holding .btn { box-shadow: 0 0 18px 4px rgba(255,140,40,.85), inset 0 0 20px rgba(255,200,80,.7); border-color: #ffd080; }
+#skills .holding .num { font-size: 20px; color: #ffe0a0; }

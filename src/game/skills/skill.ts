@@ -32,6 +32,11 @@ export abstract class Skill {
   /** 発動できたら true */
   abstract cast(ctx: SkillCtx): boolean;
   update(_dt: number, _ctx: SkillCtx) {}
+  /** 長押しで使うスキル：押している間 cast 済みの状態が続き、離すと release が呼ばれる */
+  holdable = false;
+  release(_ctx: SkillCtx) {}
+  /** スロットに表示する短い状態（溜め数など） */
+  status(): string { return ''; }
   /** 読み込み時に一度だけ（光源などシーンに置いておくもの） */
   init(_ctx: SkillCtx) {}
 }
@@ -73,7 +78,9 @@ export class SkillSet {
           <div class="cd"></div><div class="num"></div>
           <kbd>${KEYS[i]}</kbd>
         </div>`;
-      root.querySelector('.btn')!.addEventListener('click', (e) => { e.stopPropagation(); this.trigger(i); });
+      const btn = root.querySelector('.btn')!;
+      btn.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.trigger(i); });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(ev, () => this.release(i));
       this.el.appendChild(root);
       this.slotEls[i] = { root, cd: root.querySelector('.cd') as HTMLElement, num: root.querySelector('.num') as HTMLElement };
     }
@@ -88,11 +95,14 @@ export class SkillSet {
       const i = CODES.indexOf(e.code);
       if (i >= 0) { e.preventDefault(); this.trigger(i); }
     });
+    addEventListener('keyup', (e) => { const i = CODES.indexOf(e.code); if (i >= 0) this.release(i); });
+    addEventListener('blur', () => this.skills.forEach((_, i) => this.release(i)));
     // 視点を固定中は左クリックでスロット 1（基本の攻撃）
     addEventListener('mousedown', (e) => {
       if (!ctx.player.active || e.button !== 0) return;
       if (document.pointerLockElement) this.trigger(1);
     });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.release(1); });
   }
 
   get busy() { return this.skills.some((s) => s.busy > 0); }
@@ -103,12 +113,17 @@ export class SkillSet {
     if (!s.implemented) { this.toast(`${s.name}：まだ作っていません`); return; }
     if (s.cd > 0 || this.busy) return;
     if (s.cast(this.ctx)) {
-      s.cd = s.cooldown;
+      if (!s.holdable) s.cd = s.cooldown;
       const r = this.slotEls[i].root;
       r.classList.remove('fired');
       void r.offsetWidth;
       r.classList.add('fired');
     }
+  }
+
+  release(i: number) {
+    const s = this.skills[i];
+    if (s?.holdable) s.release(this.ctx);
   }
 
   private toast(t: string) {
@@ -131,7 +146,9 @@ export class SkillSet {
       const k = s.cooldown > 0 ? s.cd / s.cooldown : 0;
       e.cd.style.setProperty('--k', String(k));
       e.root.classList.toggle('cooling', s.cd > 0);
-      e.num.textContent = s.cd > 0 ? s.cd.toFixed(1) : '';
+      const st = s.cd > 0 ? s.cd.toFixed(1) : s.status();
+      e.num.textContent = st;
+      e.root.classList.toggle('holding', s.cd <= 0 && st !== '');
     });
   }
 }

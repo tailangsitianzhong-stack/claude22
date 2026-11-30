@@ -17,6 +17,7 @@ import { SkillSet, EmptySkill } from './game/skills/skill';
 import { MagmaHound, debugDogHead } from './game/skills/magma';
 import { MagmaBarrage } from './game/skills/magma2';
 import { MagmaEruption } from './game/skills/magma3';
+import { MagmaMeteor } from './game/skills/magma4';
 import { FORT, STREETS } from './world/layout';
 import './style.css';
 
@@ -92,7 +93,7 @@ async function main() {
       new MagmaHound(),
       new MagmaBarrage(),
       new MagmaEruption(),
-      new EmptySkill('スキル 4', '（未実装）いちばん大規模な技'),
+      new MagmaMeteor(),
     ],
     { player, camera, scene, col: world.col, fx, folk },
     document.getElementById('hud')!,
