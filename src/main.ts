@@ -15,6 +15,7 @@ import { Townsfolk } from './game/npc';
 import { FX } from './game/fx/fx';
 import { SkillSet, EmptySkill } from './game/skills/skill';
 import { MagmaHound, debugDogHead } from './game/skills/magma';
+import { MagmaBarrage } from './game/skills/magma2';
 import { FORT, STREETS } from './world/layout';
 import './style.css';
 
@@ -88,7 +89,7 @@ async function main() {
     [
       new EmptySkill('移動スキル', '（未実装）マグマの移動技'),
       new MagmaHound(),
-      new EmptySkill('スキル 2', '（未実装）'),
+      new MagmaBarrage(),
       new EmptySkill('スキル 3', '（未実装）'),
       new EmptySkill('スキル 4', '（未実装）いちばん大規模な技'),
     ],
