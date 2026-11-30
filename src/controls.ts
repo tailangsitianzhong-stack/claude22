@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { terrainHeight } from './world/terrain';
 import type { PlayerController } from './game/player';
+import { isTouch } from './touch';
 
 /**
  * カメラ操作：
@@ -45,6 +46,7 @@ export class CameraRig {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
     dom.addEventListener('click', () => {
+      if (isTouch) return; // スマホはポインターロックを使わない
       if (this.mode !== 'orbit' && document.pointerLockElement !== dom) dom.requestPointerLock?.();
     });
     addEventListener('mousemove', (e) => {

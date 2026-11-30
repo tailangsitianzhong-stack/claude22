@@ -20,6 +20,7 @@ import { MagmaEruption } from './game/skills/magma3';
 import { MagmaMeteor } from './game/skills/magma4';
 import { MagmaSlide } from './game/skills/magma0';
 import { FORT, STREETS } from './world/layout';
+import { TouchUI, isTouch } from './touch';
 import './style.css';
 
 const params = new URLSearchParams(location.search);
@@ -59,7 +60,7 @@ const settings = {
   shadows: true,
   bloom: true,
   bloomStrength: 0.45,
-  resolution: Math.min(devicePixelRatio, 1.5),
+  resolution: isTouch ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5),
   /** スローモーション（演出の確認用） */
   timeScale: Number(params.get('slow') ?? 1),
 };
@@ -125,7 +126,7 @@ async function main() {
   }
 
   // ポストエフェクト（MSAA 付きの HDR バッファ + ブルーム）
-  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: isTouch ? 2 : 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   // 念のため HDR 値を制限（NaN/極端な値が 1 画素でもあるとブルームが画面全体を白く滲ませる）
@@ -227,6 +228,7 @@ async function main() {
   addEventListener('drop', (e) => { e.preventDefault(); loadFace(e.dataTransfer?.files?.[0]); });
   rig.onModeChange = (m) => { modeObj.mode = m; modeCtl.updateDisplay(); updateHelp(); };
   if (params.has('nogui')) gui.hide();
+  if (isTouch) gui.close();
 
   // 名所ボタン
   const spots = document.getElementById('spots')!;
@@ -253,6 +255,11 @@ async function main() {
   const info = document.getElementById('info')!;
   const st = world.stats;
 
+  // スマホ：操作UIを出して、最初からキャラ操作で始める
+  if (isTouch) {
+    new TouchUI(player, document.getElementById('hud')!.parentElement!);
+    rig.setMode('play');
+  }
   loader.classList.add('done');
   setTimeout(() => loader.remove(), 900);
 

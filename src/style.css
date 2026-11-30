@@ -82,3 +82,40 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b09; col
 }
 #skills .holding .btn { box-shadow: 0 0 18px 4px rgba(255,140,40,.85), inset 0 0 20px rgba(255,200,80,.7); border-color: #ffd080; }
 #skills .holding .num { font-size: 20px; color: #ffe0a0; }
+
+/* ================= スマホ用 UI（横画面） ================= */
+body.touch { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#touch { position: fixed; inset: 0; z-index: 4; pointer-events: none; font-family: system-ui, sans-serif; }
+#touch > * { pointer-events: auto; touch-action: none; }
+#look { position: absolute; inset: 0; background: transparent; }
+
+#stick { --s: min(150px, 38vh); position: absolute; left: max(22px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom));
+  width: var(--s); height: var(--s); border-radius: 50%; }
+#stick .ring { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.08), rgba(255,255,255,.16));
+  border: 2px solid rgba(255,230,190,.5); box-shadow: 0 2px 14px rgba(0,0,0,.45), inset 0 0 18px rgba(255,200,120,.12); }
+#stick .knob { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21% 0 0 -21%; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #ffe6b8, #d9904a 70%); border: 2px solid rgba(255,255,255,.55); box-shadow: 0 3px 10px rgba(0,0,0,.55); }
+#stick.on .ring { border-color: #ffd080; box-shadow: 0 0 22px rgba(255,170,70,.55), inset 0 0 18px rgba(255,200,120,.25); }
+
+#jump { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+  width: min(78px, 20vh); height: min(78px, 20vh); border-radius: 50%; border: 2px solid rgba(255,230,190,.6);
+  background: radial-gradient(circle at 40% 35%, rgba(255,230,190,.55), rgba(190,120,50,.55)); color: #fff;
+  font: 700 12px system-ui, sans-serif; box-shadow: 0 3px 14px rgba(0,0,0,.5); display: grid; place-items: center; padding: 0; }
+#jump.down { transform: scale(.92); background: radial-gradient(circle at 40% 35%, #ffe6b8, #e0903c); }
+#fs { position: absolute; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); width: 40px; height: 32px; padding: 0;
+  border-radius: 8px; border: 1px solid rgba(255,255,255,.35); background: rgba(20,16,12,.5); color: #fff; font-size: 18px; }
+#rotate { position: absolute; inset: 0; display: none; place-items: center; background: rgba(10,8,6,.92); color: #f4ecdc; font-size: 18px; text-align: center; padding: 24px; }
+@media (orientation: portrait) { #rotate { display: grid; } }
+
+/* スキル：ジャンプボタンの上に縦積み（コンパクト表示） */
+body.touch #skills { right: max(20px, env(safe-area-inset-right)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + min(78px, 20vh) + 12px);
+  gap: 5px; z-index: 6; }
+body.touch #skills .el-badge, body.touch #skills .label, body.touch #skills kbd, body.touch .skill-toast { display: none; }
+body.touch #skills .btn { --sz: min(46px, 11vh) !important; border-radius: 10px; }
+body.touch #skills .move .btn { border-radius: 50%; }
+body.touch #skills .num { font-size: 12px; }
+body.touch #skills.inactive { opacity: 1; }
+body.touch #help, body.touch #info, body.touch #spots { display: none; }
+body.touch #title { font-size: 14px; top: 8px; left: max(12px, env(safe-area-inset-left)); }
+body.touch #title span { display: none; }
+body.touch .lil-gui.root { --width: 220px; top: 4px; right: 4px; }

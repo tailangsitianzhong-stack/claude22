@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { smoothstep, clamp } from '../core/noise';
+import { isTouch } from '../touch';
 
 /**
  * 空・太陽・月・星・霧・環境光を時刻（0..24 時）から一括で決める。
@@ -63,7 +64,7 @@ export class SkySystem {
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.mapSize.set(isTouch ? 2048 : 4096, isTouch ? 2048 : 4096);
     const sc = this.sun.shadow.camera;
     sc.left = -170; sc.right = 170; sc.top = 170; sc.bottom = -170;
     sc.near = 10; sc.far = 1400;

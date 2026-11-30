@@ -139,6 +139,8 @@ export class PlayerController {
   private shakeAmp = 0;
   private shakeT = 0;
   onRunToggle?: (v: boolean) => void;
+  /** スマホのスティック入力（x: 右 +1 / y: 前 +1、不感帯処理済み） */
+  touchMove = { x: 0, y: 0 };
   /** 移動速度の倍率（マグマ滑りで 2 倍） */
   speedMul = 1;
   /** 壁に貼り付けるか（マグマ滑り中だけ true） */
@@ -197,6 +199,18 @@ export class PlayerController {
     this.m.vel.set(0, 0, 0);
   }
 
+  /** ジャンプ（スマホのボタン用） */
+  jumpPress() {
+    if (this.active) this.jumpBuffer = 0.15;
+  }
+
+  /** 視点を回す（スマホのドラッグ用。dx/dy はラジアン） */
+  look(dx: number, dy: number) {
+    if (!this.active) return;
+    this.yaw -= dx;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy, -1.2, 0.9);
+  }
+
   /** 狙う方向（カメラの向き。上下は少し抑える） */
   aimDir(): THREE.Vector3 {
     const y = THREE.MathUtils.clamp(Math.sin(this.pitch) + 0.18, -0.35, 0.55);
@@ -222,11 +236,14 @@ export class PlayerController {
       if (k.has('KeyS') || k.has('ArrowDown')) wish.sub(fwd);
       if (k.has('KeyD') || k.has('ArrowRight')) wish.add(right);
       if (k.has('KeyA') || k.has('ArrowLeft')) wish.sub(right);
+      const t = this.touchMove;
+      if (t.x !== 0 || t.y !== 0) wish.addScaledVector(fwd, t.y).addScaledVector(right, t.x);
       if (wish.lengthSq() > 0) wish.normalize();
     }
-    // 既定は歩き。Shift を押している間（または R で切り替えた状態）は走る
+    // 既定は歩き。Shift を押している間（または R で切り替えた状態）は走る。スティックは大きく倒すと走る
     const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const running = this.autoRun !== shift;
+    const tmag = Math.hypot(this.touchMove.x, this.touchMove.y);
+    const running = tmag > 0 ? tmag > 0.7 : this.autoRun !== shift;
     const speed = m.swimming ? PHYS.swim : (running ? PHYS.run : PHYS.walk) * this.speedMul;
     if (stepMover(m, wish, speed, this.jumpBuffer > 0, dt, this.col)) this.jumpBuffer = 0;
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
@@ -272,10 +289,10 @@ export class PlayerController {
       this.setClimbPose(true);
     } else {
       const res = cl.updateWall(m, {
-        up: this.active ? (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) : 0,
-        side: this.active ? (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) : 0,
+        up: this.active ? Math.max(-1, Math.min(1, (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) + (Math.abs(this.touchMove.y) > 0.3 ? Math.sign(this.touchMove.y) : 0))) : 0,
+        side: this.active ? Math.max(-1, Math.min(1, (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + (Math.abs(this.touchMove.x) > 0.3 ? Math.sign(this.touchMove.x) : 0))) : 0,
         jump: this.jumpBuffer > 0,
-        fast: k.has('ShiftLeft') || k.has('ShiftRight'),
+        fast: k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(this.touchMove.x, this.touchMove.y) > 0.9,
       }, dt);
       this.jumpBuffer = 0;
       if (res === 'off') {
