@@ -18,6 +18,11 @@ import type { Pose } from '../character';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
+/** このスキルの大きさの倍率（腕・犬の頭・演出・当たり判定・爆風のすべてに掛かる） */
+const SIZE = 2;
+/** 頭の飛ぶ速さ（m/s）。大きくなった分、少し速くして迫力を保つ */
+const SPEED = 30;
+
 // ---------------------------------------------------------------- 形
 
 function prep(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -170,9 +175,9 @@ class Hound {
     const { head, jaw } = buildDogHead(u);
     this.jaw = jaw;
     this.group.add(head);
-    this.vel = dir.clone().multiplyScalar(26);
+    this.vel = dir.clone().multiplyScalar(SPEED);
     this.group.position.copy(pos);
-    this.group.scale.setScalar(0.3);
+    this.group.scale.setScalar(0.3 * SIZE);
     scene.add(this.group);
   }
 
@@ -181,25 +186,36 @@ class Hound {
     if (this.dying >= 0) {
       // 着弾：一瞬ふくらんで消える
       this.dying += dt;
-      this.group.scale.setScalar(1 + this.dying * 6);
-      this.light.intensity = Math.max(0, 8 * (1 - this.dying * 8));
+      this.group.scale.setScalar(SIZE * (1 + this.dying * 6));
+      this.light.intensity = Math.max(0, 20 * (1 - this.dying * 8));
       this.light.position.copy(this.pos);
       if (this.dying > 0.09) { this.dispose(); return false; }
       return true;
     }
     // 生まれてすぐ大きくなる
     const grow = Math.min(1, this.t / 0.16);
-    this.group.scale.setScalar(0.3 + 0.7 * (1 - (1 - grow) ** 3));
+    this.group.scale.setScalar(SIZE * (0.3 + 0.7 * (1 - (1 - grow) ** 3)));
     // 重い溶岩なので少しずつ落ちる
-    this.vel.y -= 2.2 * dt;
+    this.vel.y -= 2.8 * dt;
     // 進行（細かく刻んで当たり判定）
     const step = this.vel.clone().multiplyScalar(dt);
     const n = Math.max(1, Math.ceil(step.length() / 0.3));
     const dir = this.vel.clone().normalize();
     for (let i = 0; i < n; i++) {
       this.pos.addScaledVector(step, 1 / n);
-      const front = this.pos.clone().addScaledVector(dir, 0.9 * this.group.scale.x);
-      const hit = this.hitTest(front, ctx);
+      // 頭が大きいので、先端だけでなく左右・上下の縁でも当たりを調べる
+      const sc = this.group.scale.x;
+      const front = this.pos.clone().addScaledVector(dir, 0.9 * sc);
+      const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+      const probes = [
+        front,
+        front.clone().addScaledVector(side, 0.45 * sc).addScaledVector(dir, -0.3 * sc),
+        front.clone().addScaledVector(side, -0.45 * sc).addScaledVector(dir, -0.3 * sc),
+        front.clone().add(new THREE.Vector3(0, 0.35 * sc, 0)).addScaledVector(dir, -0.3 * sc),
+        front.clone().add(new THREE.Vector3(0, -0.12 * sc, 0)).addScaledVector(dir, -0.3 * sc),
+      ];
+      let hit: ReturnType<Hound['hitTest']> = null;
+      for (const q of probes) { hit = this.hitTest(q, ctx); if (hit) break; }
       if (hit) { this.explode(hit.p, hit.facing, hit.water, ctx); return true; }
     }
     if (this.t > 2.0) {
@@ -214,23 +230,23 @@ class Hound {
     this.group.rotateY(Math.sin(this.t * 5.3) * 0.06);
     // 噛みつくように口を開閉
     this.jaw.rotation.x = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(this.t * 11));
-    this.light.intensity = 7 + Math.sin(this.t * 31) * 1.5;
-    this.light.position.copy(this.pos).addScaledVector(dir, 0.6);
+    this.light.intensity = 18 + Math.sin(this.t * 31) * 3.5;
+    this.light.position.copy(this.pos).addScaledVector(dir, 0.6 * SIZE);
 
     // 軌跡：火の粉・黒煙・溶岩のしずく
     const back = this.pos.clone().addScaledVector(dir, -1.4 * this.group.scale.x);
-    this.trailAcc += dt * 90;
+    this.trailAcc += dt * 130;
     while (this.trailAcc > 1) {
       this.trailAcc -= 1;
-      const p = back.clone().add(new THREE.Vector3(rand(-0.4, 0.4), rand(-0.3, 0.4), rand(-0.4, 0.4)));
-      ctx.fx.ember(p, dir.clone().multiplyScalar(-rand(2, 6)).add(new THREE.Vector3(rand(-1, 1), rand(0, 1.5), rand(-1, 1))), rand(0.3, 0.8), rand(0.07, 0.18));
-      if (Math.random() < 0.18) ctx.fx.smokePuff(back.clone().add(new THREE.Vector3(rand(-0.3, 0.3), 0.2, rand(-0.3, 0.3))), new THREE.Vector3(rand(-0.3, 0.3), rand(0.6, 1.2), rand(-0.3, 0.3)), 0.7, 1.8, 0.12);
+      const p = back.clone().add(new THREE.Vector3(rand(-0.4, 0.4) * SIZE, rand(-0.3, 0.4) * SIZE, rand(-0.4, 0.4) * SIZE));
+      ctx.fx.ember(p, dir.clone().multiplyScalar(-rand(2, 6) * SIZE).add(new THREE.Vector3(rand(-1, 1), rand(0, 1.5), rand(-1, 1)).multiplyScalar(SIZE)), rand(0.3, 0.8), rand(0.07, 0.18) * SIZE);
+      if (Math.random() < 0.22) ctx.fx.smokePuff(back.clone().add(new THREE.Vector3(rand(-0.3, 0.3) * SIZE, 0.2 * SIZE, rand(-0.3, 0.3) * SIZE)), new THREE.Vector3(rand(-0.3, 0.3), rand(0.6, 1.2), rand(-0.3, 0.3)), 0.7 * SIZE, 1.8, 0.12);
     }
     this.dropAcc += dt * 14;
     while (this.dropAcc > 1) {
       this.dropAcc -= 1;
-      const p = this.pos.clone().add(new THREE.Vector3(rand(-0.3, 0.3), -0.35, rand(-0.3, 0.3)));
-      ctx.fx.drop(p, this.vel.clone().multiplyScalar(0.35).add(new THREE.Vector3(rand(-1, 1), rand(-1, 0.5), rand(-1, 1))), rand(0.05, 0.11));
+      const p = this.pos.clone().add(new THREE.Vector3(rand(-0.3, 0.3) * SIZE, -0.35 * SIZE, rand(-0.3, 0.3) * SIZE));
+      ctx.fx.drop(p, this.vel.clone().multiplyScalar(0.35).add(new THREE.Vector3(rand(-1, 1), rand(-1, 0.5), rand(-1, 1)).multiplyScalar(SIZE)), rand(0.05, 0.11) * SIZE);
     }
     return true;
   }
@@ -243,11 +259,11 @@ class Hound {
       // 上から落ちてきた（床・屋根）か、横から当たった（壁）か
       // 当たった物の上面が頭より少し下（噴水の縁・木箱・屋台など低い物）なら、その上面に着弾
       const g = ctx.col.groundAt(p.x, p.z, p.y + 0.6, 0);
-      if (this.vel.y < -6 || p.y - g < 1.7) return { p: new THREE.Vector3(p.x, g, p.z), facing: 'up', water: false };
+      if (this.vel.y < -6 || p.y - g < 1.7 * SIZE) return { p: new THREE.Vector3(p.x, g, p.z), facing: 'up', water: false };
       const back = this.vel.clone().setY(0).normalize().multiplyScalar(-1);
       return { p: p.clone(), facing: back, water: false };
     }
-    if (ctx.folk.hitTest(p, 0.7)) return { p: p.clone(), facing: this.vel.clone().setY(0).normalize().multiplyScalar(-1), water: false };
+    if (ctx.folk.hitTest(p, 0.7 * SIZE)) return { p: p.clone(), facing: this.vel.clone().setY(0).normalize().multiplyScalar(-1), water: false };
     return null;
   }
 
@@ -257,35 +273,35 @@ class Hound {
     this.group.position.copy(p);
     const fx = ctx.fx;
     const n = facing === 'up' ? new THREE.Vector3(0, 1, 0) : facing.clone();
-    fx.flash(p.clone().addScaledVector(n, 1.2), 70, 0.8);
-    fx.ring(p, facing === 'up' ? (water ? 4.5 : 5) : 4, 0.5, facing);
+    fx.flash(p.clone().addScaledVector(n, 1.2 * SIZE), 220, 0.9);
+    fx.ring(p, (facing === 'up' ? (water ? 4.5 : 5) : 4) * SIZE, 0.6, facing);
     if (water) {
-      fx.steam(p, 1.6, 30);
-      fx.burst(p.clone().add(new THREE.Vector3(0, 0.3, 0)), 120, 7, 1.2, 0.1);
+      fx.steam(p, 1.6 * SIZE, 50);
+      fx.burst(p.clone().add(new THREE.Vector3(0, 0.3, 0)), 200, 7 * SIZE, 1.2, 0.1 * SIZE);
     } else {
       if (facing === 'up') {
         // 低い物の上に当たったときは、大きな溶岩だまりは足元の地面に広げ、物の上には小さく残す
         const below = ctx.col.groundAt(p.x, p.z, p.y - 0.5, 0);
-        if (p.y - below > 0.3 && p.y - below < 2) {
-          fx.decal(new THREE.Vector3(p.x, below, p.z), 5.2, 'up', { hot: 1, cool: 5.5 });
-          fx.decal(p, 1.6, 'up', { hot: 1, cool: 4 });
-        } else fx.decal(p, 5.2, 'up', { hot: 1, cool: 5.5 });
-      } else fx.decal(p, 4.2, facing, { hot: 1, cool: 5.5 });
-      fx.smolder(facing === 'up' ? p : p.clone().addScaledVector(n, 0.5), 7, 26, 1.4);
-      fx.burst(p.clone().addScaledVector(n, 0.4), 260, 10, 1.3, 0.11);
-      for (let i = 0; i < 26; i++) fx.smokePuff(p.clone().addScaledVector(n, rand(0.3, 1.5)).add(new THREE.Vector3(rand(-1.2, 1.2), rand(0, 1), rand(-1.2, 1.2))), n.clone().multiplyScalar(rand(0.5, 2)).add(new THREE.Vector3(rand(-1, 1), rand(0.6, 1.8), rand(-1, 1))), rand(1.0, 1.8), rand(2.2, 3.4), rand(0.1, 0.22));
+        if (p.y - below > 0.3 && p.y - below < 2 * SIZE) {
+          fx.decal(new THREE.Vector3(p.x, below, p.z), 5.2 * SIZE, 'up', { hot: 1, cool: 6.5 });
+          fx.decal(p, 1.6 * SIZE, 'up', { hot: 1, cool: 4.5 });
+        } else fx.decal(p, 5.2 * SIZE, 'up', { hot: 1, cool: 6.5 });
+      } else fx.decal(p, 4.2 * SIZE, facing, { hot: 1, cool: 6.5 });
+      fx.smolder(facing === 'up' ? p : p.clone().addScaledVector(n, 0.5), 9, 34, 1.4 * SIZE);
+      fx.burst(p.clone().addScaledVector(n, 0.4 * SIZE), 420, 10 * SIZE * 0.8, 1.3, 0.11 * SIZE);
+      for (let i = 0; i < 40; i++) fx.smokePuff(p.clone().addScaledVector(n, rand(0.3, 1.5) * SIZE).add(new THREE.Vector3(rand(-1.2, 1.2), rand(0, 1), rand(-1.2, 1.2)).multiplyScalar(SIZE)), n.clone().multiplyScalar(rand(0.5, 2) * SIZE).add(new THREE.Vector3(rand(-1, 1), rand(0.6, 1.8), rand(-1, 1)).multiplyScalar(SIZE)), rand(1.0, 1.8) * SIZE, rand(2.4, 3.8), rand(0.1, 0.22));
     }
     // 飛び散る溶岩の塊（落ちた所に小さな溶岩だまり）
-    for (let i = 0; i < (water ? 20 : 46); i++) {
+    for (let i = 0; i < (water ? 30 : 70); i++) {
       const v = new THREE.Vector3(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize();
       if (v.dot(n) < 0) v.addScaledVector(n, -2 * v.dot(n));
-      v.multiplyScalar(rand(4, 12)).add(new THREE.Vector3(0, rand(2, 6), 0));
-      fx.drop(p.clone().addScaledVector(n, 0.5), v, rand(0.07, 0.22));
+      v.multiplyScalar(rand(4, 12) * 1.3).add(new THREE.Vector3(0, rand(2, 6) * 1.3, 0));
+      fx.drop(p.clone().addScaledVector(n, 0.5 * SIZE), v, rand(0.07, 0.22) * SIZE);
     }
     // 近くの人は吹き飛ぶ。カメラも揺れる
-    ctx.folk.impulse(p, 6, 10);
+    ctx.folk.impulse(p, 6 * SIZE, 10 + 4 * (SIZE - 1));
     const d = ctx.camera.position.distanceTo(p);
-    ctx.player.shake(Math.max(0, 1.1 - d / 40));
+    ctx.player.shake(Math.max(0, 1.2 - d / (40 * SIZE)) * 1.2);
   }
 
   dispose() {
@@ -332,7 +348,7 @@ export class MagmaHound extends Skill {
 
   init(ctx: SkillCtx) {
     for (let i = 0; i < 4; i++) {
-      const l = new THREE.PointLight(0xff6a20, 0, 16, 1.7);
+      const l = new THREE.PointLight(0xff6a20, 0, 16 * SIZE, 1.7);
       ctx.scene.add(l);
       this.lights.push(l);
     }
@@ -381,45 +397,45 @@ export class MagmaHound extends Skill {
     const shrink = THREE.MathUtils.smoothstep(t, 0.85, 1.25);
     const pulse = 1 + 0.06 * Math.sin(this.time * 18) * (1 - shrink);
     const sc = Math.max(0.001, (grow * (1 + 0.12 * Math.sin(grow * Math.PI)) * (1 - shrink)) * pulse);
-    // 腕の太さ：前腕 約 2.4 倍、拳 約 3 倍のつもり
-    this.fore!.scale.set(sc * 0.98, sc * 0.98, sc * 0.98);
-    this.upper!.scale.set(sc * 0.85, sc * 0.88, sc * 0.85);
+    // 腕の太さ（SIZE 倍：前腕の太さ約 1m、拳は頭よりはるかに大きい）
+    this.fore!.scale.set(sc * 0.98 * SIZE, sc * 0.98 * SIZE, sc * 0.98 * SIZE);
+    this.upper!.scale.set(sc * 0.85 * SIZE, sc * 0.88 * SIZE, sc * 0.85 * SIZE);
     this.armU.uHeat.value = t < 0.5 ? 1 : Math.max(0.12, 1 - (t - 0.5) / 0.4);
     this.armU.uGlow.value = 1.5 + 1.2 * Math.max(0, 1 - Math.abs(t - 0.4) / 0.15);
 
     const fist = new THREE.Vector3(0, -0.62, 0.05);
     this.fore!.localToWorld(fist);
     // 腕から滴る溶岩・火の粉・崩れる岩
-    this.armDropAcc += dt * (t < 0.5 ? 22 : t < 1.2 ? 10 : 0);
+    this.armDropAcc += dt * (t < 0.5 ? 34 : t < 1.2 ? 16 : 0);
     while (this.armDropAcc > 1) {
       this.armDropAcc -= 1;
-      const p = fist.clone().add(new THREE.Vector3(rand(-0.2, 0.2), rand(-0.1, 0.3), rand(-0.2, 0.2)));
+      const p = fist.clone().add(new THREE.Vector3(rand(-0.2, 0.2) * SIZE, rand(-0.1, 0.3) * SIZE, rand(-0.2, 0.2) * SIZE));
       if (t < 0.85) {
-        ctx.fx.drop(p, new THREE.Vector3(rand(-0.6, 0.6), rand(-0.5, 0.8), rand(-0.6, 0.6)), rand(0.035, 0.08));
-        ctx.fx.ember(p, new THREE.Vector3(rand(-0.5, 0.5), rand(0.6, 1.6), rand(-0.5, 0.5)), rand(0.4, 0.9), rand(0.05, 0.12));
+        ctx.fx.drop(p, new THREE.Vector3(rand(-0.6, 0.6), rand(-0.5, 0.8), rand(-0.6, 0.6)).multiplyScalar(SIZE), rand(0.035, 0.08) * SIZE);
+        ctx.fx.ember(p, new THREE.Vector3(rand(-0.5, 0.5), rand(0.6, 1.6), rand(-0.5, 0.5)).multiplyScalar(SIZE), rand(0.4, 0.9), rand(0.05, 0.12) * SIZE);
       } else {
-        ctx.fx.smokePuff(p, new THREE.Vector3(rand(-0.2, 0.2), rand(0.5, 1), rand(-0.2, 0.2)), 0.45, 1.4, 0.2);
-        ctx.fx.drop(p, new THREE.Vector3(rand(-0.4, 0.4), rand(-0.5, 0.3), rand(-0.4, 0.4)), rand(0.03, 0.07));
+        ctx.fx.smokePuff(p, new THREE.Vector3(rand(-0.2, 0.2), rand(0.5, 1), rand(-0.2, 0.2)), 0.45 * SIZE, 1.4, 0.2);
+        ctx.fx.drop(p, new THREE.Vector3(rand(-0.4, 0.4), rand(-0.5, 0.3), rand(-0.4, 0.4)).multiplyScalar(SIZE), rand(0.03, 0.07) * SIZE);
       }
     }
     // 拳の光（湧き上がるにつれて強く、冷えると消える）
     const glowL = this.lights[this.lights.length - 1];
     glowL.position.copy(fist);
-    glowL.intensity = (t < 0.42 ? 1.5 + 4.5 * grow : 6 * Math.max(0, 1 - (t - 0.42) / 0.45)) * (0.9 + 0.1 * Math.sin(this.time * 40));
+    glowL.intensity = (t < 0.42 ? 4 + 12 * grow : 16 * Math.max(0, 1 - (t - 0.42) / 0.45)) * (0.9 + 0.1 * Math.sin(this.time * 40));
 
     // ---- 発射
     if (!this.fired && t >= 0.42) {
       this.fired = true;
-      const start = fist.clone().addScaledVector(this.aim, 0.5);
+      const start = fist.clone().addScaledVector(this.aim, 0.5 * SIZE);
       const used = new Set(this.hounds.map((h) => h['light']));
       const light = this.lights.slice(0, -1).find((l) => !used.has(l)) ?? this.lights[0];
       this.hounds.push(new Hound(start, this.aim.clone(), this.headU, ctx.scene, light));
-      ctx.fx.flash(start, 16, 0.3);
-      ctx.fx.ring(start, 1.3, 0.28, this.aim.clone());
-      ctx.fx.burst(start, 40, 6, 0.6, 0.09);
-      ctx.player.shake(0.35);
+      ctx.fx.flash(start, 55, 0.35);
+      ctx.fx.ring(start, 1.3 * SIZE, 0.3, this.aim.clone());
+      ctx.fx.burst(start, 70, 6 * SIZE * 0.8, 0.6, 0.09 * SIZE);
+      ctx.player.shake(0.55);
       // 反動で少し下がる
-      ctx.player.m.vel.addScaledVector(this.aim.clone().setY(0).normalize(), -2.5);
+      ctx.player.m.vel.addScaledVector(this.aim.clone().setY(0).normalize(), -4);
     }
     if (t > 1.3) {
       this.t = -1;
