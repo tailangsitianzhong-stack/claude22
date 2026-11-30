@@ -17,6 +17,8 @@ interface Walker {
   stuck: number;
   lastPos: THREE.Vector3;
   speed: number;
+  /** 吹き飛ばされて動けない時間 */
+  stun: number;
 }
 
 const SKINS = [0xf3d2b3, 0xe8b893, 0xc99572, 0xa8714f, 0x7a4e34, 0xf0c8a0];
@@ -50,7 +52,7 @@ export class Townsfolk {
           char, home: new THREE.Vector2(sp.x, sp.z), radius: sp.r,
           m: { pos, vel: new THREE.Vector3(), heading: rng.range(0, 6.28), grounded: true, swimming: false },
           target: new THREE.Vector2(pos.x, pos.z), wait: rng.range(0, 4), stuck: 0, lastPos: pos.clone(),
-          speed: rng.range(1.15, 1.55),
+          speed: rng.range(1.15, 1.55), stun: 0,
         };
         this.walkers.push(w);
         this.group.add(char.root);
@@ -67,7 +69,9 @@ export class Townsfolk {
       w.char.root.visible = !far;
       if (far) continue;
       const wish = new THREE.Vector3();
-      if (w.wait > 0) {
+      if (w.stun > 0) {
+        w.stun -= dt;
+      } else if (w.wait > 0) {
         w.wait -= dt;
       } else {
         const dx = w.target.x - w.m.pos.x, dz = w.target.y - w.m.pos.z;
@@ -114,4 +118,32 @@ export class Townsfolk {
   }
 
   get count() { return this.walkers.length; }
+
+  /** 爆発などで吹き飛ばす */
+  impulse(center: THREE.Vector3, radius: number, power: number) {
+    for (const w of this.walkers) {
+      const d = w.m.pos.distanceTo(center);
+      if (d > radius) continue;
+      const k = 1 - d / radius;
+      const dir = w.m.pos.clone().sub(center).setY(0);
+      if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
+      dir.normalize();
+      w.m.vel.x += dir.x * power * k;
+      w.m.vel.z += dir.z * power * k;
+      w.m.vel.y = 3 + 4 * k;
+      w.m.grounded = false;
+      w.stun = 1.2 + k * 1.5;
+      w.wait = 1.5;
+    }
+  }
+
+  /** 点の近くにいる人（当たり判定用） */
+  hitTest(p: THREE.Vector3, r: number): boolean {
+    for (const w of this.walkers) {
+      if (!w.char.root.visible) continue;
+      const dx = p.x - w.m.pos.x, dz = p.z - w.m.pos.z;
+      if (dx * dx + dz * dz < r * r && p.y > w.m.pos.y - 0.3 && p.y < w.m.pos.y + 2.1) return true;
+    }
+    return false;
+  }
 }

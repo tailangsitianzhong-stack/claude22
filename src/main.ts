@@ -12,6 +12,9 @@ import { SPOTS } from './world/layout';
 import { CameraRig } from './controls';
 import { PlayerController, stepMover, PHYS } from './game/player';
 import { Townsfolk } from './game/npc';
+import { FX } from './game/fx/fx';
+import { SkillSet, EmptySkill } from './game/skills/skill';
+import { MagmaHound, debugDogHead } from './game/skills/magma';
 import { FORT, STREETS } from './world/layout';
 import './style.css';
 
@@ -53,6 +56,8 @@ const settings = {
   bloom: true,
   bloomStrength: 0.45,
   resolution: Math.min(devicePixelRatio, 1.5),
+  /** スローモーション（演出の確認用） */
+  timeScale: Number(params.get('slow') ?? 1),
 };
 
 async function main() {
@@ -74,6 +79,22 @@ async function main() {
   scene.add(folk.group);
 
   const rig = new CameraRig(camera, renderer.domElement, player);
+
+  // 能力：エフェクトとスキル（右下に縦積み。下から 移動 → スキル 1 → … → スキル 4）
+  const fx = new FX(world.col);
+  scene.add(fx.group);
+  const skills = new SkillSet(
+    { name: 'マグマ', color: '#ff6a1a' },
+    [
+      new EmptySkill('移動スキル', '（未実装）マグマの移動技'),
+      new MagmaHound(),
+      new EmptySkill('スキル 2', '（未実装）'),
+      new EmptySkill('スキル 3', '（未実装）'),
+      new EmptySkill('スキル 4', '（未実装）いちばん大規模な技'),
+    ],
+    { player, camera, scene, col: world.col, fx, folk },
+    document.getElementById('hud')!,
+  );
   rig.orbit.target.set(...start.target);
   const spot = params.get('spot');
   if (spot) {
@@ -112,7 +133,7 @@ async function main() {
         if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
         gl_FragColor = vec4(clamp(c.rgb, 0.0, 40.0), c.a); }`,
   }));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), settings.bloomStrength, 0.5, 1.0);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), settings.bloomStrength, 0.32, 1.0);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -123,6 +144,7 @@ async function main() {
     renderer.setSize(innerWidth, innerHeight);
     composer.setPixelRatio(settings.resolution);
     composer.setSize(innerWidth, innerHeight);
+    fx.setViewport(innerHeight * settings.resolution, camera.fov);
   };
   addEventListener('resize', resize);
   resize();
@@ -144,6 +166,7 @@ async function main() {
   fG.add(settings, 'bloom').name('ブルーム（光のにじみ）');
   fG.add(settings, 'bloomStrength', 0, 2, 0.01).name('ブルーム強度').onChange((v: number) => { bloom.strength = v; });
   fG.add(settings, 'resolution', 0.5, 2, 0.25).name('解像度').onChange(resize);
+  gui.add(settings, 'timeScale', 0.05, 1, 0.05).name('時間の速さ（スロー）');
   const modeObj = { mode: 'orbit' };
   const modeCtl = gui.add(modeObj, 'mode', { 俯瞰: 'orbit', 飛行: 'fly', キャラ操作: 'play' }).name('視点 [1/2/3]').onChange((m: 'orbit' | 'fly' | 'play') => rig.setMode(m));
   // キャラの見た目
@@ -220,7 +243,7 @@ async function main() {
       ? '<b>俯瞰</b> ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム　<kbd>2</kbd> 飛行 <kbd>3</kbd> キャラ操作'
       : rig.mode === 'fly'
         ? '<b>飛行</b> クリックで視点操作 / <kbd>W A S D</kbd> 移動 <kbd>E</kbd><kbd>Q</kbd> 上下 <kbd>Shift</kbd> 加速 / <kbd>1</kbd> 俯瞰'
-        : `<b>キャラ操作</b> クリックで視点操作 / <kbd>W A S D</kbd> ${player.autoRun ? '走る' : '歩く'} <kbd>Shift</kbd> ${player.autoRun ? '歩く' : '走る'} <kbd>R</kbd> 走る/歩く切替 <kbd>Space</kbd> ジャンプ / ホイール: 距離 / <kbd>H</kbd> 当たり判定 / <kbd>1</kbd> 俯瞰`;
+        : `<b>キャラ操作</b> クリックで視点操作 / <kbd>W A S D</kbd> ${player.autoRun ? '走る' : '歩く'} <kbd>Shift</kbd> ${player.autoRun ? '歩く' : '走る'} <kbd>R</kbd> 走る/歩く切替 <kbd>Space</kbd> ジャンプ / <kbd>1</kbd>〜<kbd>4</kbd>・左クリック スキル <kbd>Q</kbd> 移動スキル / <kbd>Tab</kbd> 俯瞰へ`;
   };
   updateHelp();
   const info = document.getElementById('info')!;
@@ -238,7 +261,7 @@ async function main() {
   const loop = () => {
     renderer.info.reset();
     clock.update();
-    const dt = Math.min(0.05, clock.getDelta());
+    const dt = Math.min(0.05, clock.getDelta()) * settings.timeScale;
     t += dt;
     if (settings.advance) {
       settings.hours = (settings.hours + dt * settings.speed) % 24;
@@ -247,6 +270,8 @@ async function main() {
     player.update(dt);
     rig.update(dt);
     folk.update(dt, camera.position);
+    skills.update(dt);
+    fx.update(dt);
     rig.focus(focus);
     refreshDebug();
     sky.update(settings.hours, focus, camera, t);
@@ -263,7 +288,7 @@ async function main() {
   };
   loop();
   if (params.get('mode') === 'play') rig.setMode('play');
-  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk, debug: { STREETS, stepMover, PHYS, V3: THREE.Vector3 } };
+  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk, fx, skills, debug: { debugDogHead, STREETS, stepMover, PHYS, V3: THREE.Vector3 } };
 }
 
 main().catch((e) => {

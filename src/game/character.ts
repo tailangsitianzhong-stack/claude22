@@ -153,7 +153,7 @@ function boneOffsets(): [B, B | null, number, number, number][] {
 // ---------------------------------------------------------------- 姿勢（関節角度）
 
 /** 角度はすべて「前へ = 正」。肩 out は外へ開く角度 */
-interface Pose {
+export interface Pose {
   hipsH: number; hipsP: number; hipsY: number; hipsR: number; hipsS: number;
   chestP: number; chestY: number; chestR: number;
   headP: number; headY: number;
@@ -330,6 +330,11 @@ export class Character {
   private lastVy = 0;
   private lead = 1;
   private pose = zero();
+  /**
+   * スキルなどの動作で上書きする姿勢。w = 0..1 で通常の動きと混ぜる。
+   * 歩きながらでも使えるよう、指定したキーだけを上書きする。
+   */
+  action: { pose: Partial<Pose>; w: number } | null = null;
   private headVisible = true;
 
   constructor(outfit: Outfit = DEFAULT_OUTFIT, face: HTMLCanvasElement | HTMLImageElement = drawFace()) {
@@ -436,6 +441,11 @@ export class Character {
   /** 現在の歩行位相（0..1）。足音などに使える */
   get stridePhase() { return this.phase % 1; }
 
+  /** 名前でボーンを取る（'shR' 'elR' など） */
+  bone(name: 'root' | 'hips' | 'chest' | 'head' | 'shL' | 'elL' | 'shR' | 'elR' | 'hipL' | 'knL' | 'anL' | 'hipR' | 'knR' | 'anR'): THREE.Bone {
+    return this.bones[B[name]];
+  }
+
   animate(dt: number, m: MotionInput) {
     this.t += dt;
     const w = this.w;
@@ -485,6 +495,11 @@ export class Character {
     // 走って曲がると体を内側へ傾ける
     p.hipsR += THREE.MathUtils.clamp(-(m.turnRate ?? 0) * 0.05 * w.run, -0.28, 0.28) * (1 - w.air);
 
+    // スキルの動作（上半身・腕など）を重ねる
+    if (this.action && this.action.w > 0.001) {
+      const a = this.action;
+      for (const key of Object.keys(a.pose) as (keyof Pose)[]) p[key] += ((a.pose[key] as number) - p[key]) * a.w;
+    }
     // 接地中は、伸びている方の脚が地面に届くよう腰の高さを下げる（足が浮かない・めり込まない）
     if (w.air < 0.99 && w.swim < 0.5) {
       const ext = (th: number, kn: number) => BODY.thigh * Math.cos(th) + BODY.shin * Math.cos(th - kn) + BODY.ankle;

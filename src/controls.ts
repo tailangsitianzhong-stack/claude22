@@ -33,9 +33,13 @@ export class CameraRig {
     addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       this.keys.add(e.code);
-      if (e.code === 'Digit1') this.setMode('orbit');
-      if (e.code === 'Digit2') this.setMode('fly');
-      if (e.code === 'Digit3') this.setMode('play');
+      // キャラ操作中は数字キーをスキルに使うので、視点の切替は俯瞰・飛行のときだけ
+      if (this.mode !== 'play') {
+        if (e.code === 'Digit1') this.setMode('orbit');
+        if (e.code === 'Digit2') this.setMode('fly');
+        if (e.code === 'Digit3') this.setMode('play');
+      }
+      if (e.code === 'Tab' && this.mode === 'play') { e.preventDefault(); this.setMode('orbit'); }
       if (e.code === 'Escape' && this.mode === 'play' && !document.pointerLockElement) this.setMode('orbit');
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));

@@ -131,6 +131,12 @@ export class PlayerController {
   /** R キーで「走る」を既定にする */
   autoRun = false;
   private lastHeading = Math.PI;
+  /** スキル発動中：移動を止め、狙う方向を向く */
+  castLock = 0;
+  castHeading = 0;
+  /** 画面の揺れ */
+  private shakeAmp = 0;
+  private shakeT = 0;
   onRunToggle?: (v: boolean) => void;
 
   constructor(private camera: THREE.PerspectiveCamera, private dom: HTMLElement, private col: CollisionWorld, spawn: THREE.Vector3) {
@@ -183,10 +189,22 @@ export class PlayerController {
     this.m.vel.set(0, 0, 0);
   }
 
+  /** 狙う方向（カメラの向き。上下は少し抑える） */
+  aimDir(): THREE.Vector3 {
+    const y = THREE.MathUtils.clamp(Math.sin(this.pitch) + 0.18, -0.35, 0.55);
+    const h = Math.sqrt(1 - y * y);
+    return new THREE.Vector3(-Math.sin(this.yaw) * h, y, -Math.cos(this.yaw) * h);
+  }
+
+  shake(amount: number) {
+    this.shakeAmp = Math.min(1.2, Math.max(this.shakeAmp, amount));
+  }
+
   update(dt: number) {
     const m = this.m;
     const wish = new THREE.Vector3();
-    if (this.active) {
+    this.castLock = Math.max(0, this.castLock - dt);
+    if (this.active && this.castLock <= 0) {
       const k = this.keys;
       const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
@@ -203,9 +221,13 @@ export class PlayerController {
     if (stepMover(m, wish, speed, this.jumpBuffer > 0, dt, this.col)) this.jumpBuffer = 0;
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
 
-    // 進行方向へ体を向ける（走っているときほど素早く）
+    // 進行方向へ体を向ける（走っているときほど素早く）。スキル中は狙う方向へ
     const hv = Math.hypot(m.vel.x, m.vel.z);
-    if (hv > 0.3 && wish.lengthSq() > 0) {
+    if (this.castLock > 0) {
+      let d = this.castHeading - m.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      m.heading += d * Math.min(1, dt * 18);
+    } else if (hv > 0.3 && wish.lengthSq() > 0) {
       const target = Math.atan2(wish.x, wish.z);
       let d = target - m.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -223,6 +245,10 @@ export class PlayerController {
 
   private updateCamera(dt: number) {
     const pivot = this.m.pos.clone().add(new THREE.Vector3(0, this.m.swimming ? 0.9 : 1.55, 0));
+    // 肩越し視点：キャラを少し左に寄せて、狙う先（画面中央）が体で隠れないようにする
+    const sh = THREE.MathUtils.clamp((this.dist - 1.2) / 3, 0, 1) * 0.55;
+    pivot.x += Math.cos(this.yaw) * sh;
+    pivot.z += -Math.sin(this.yaw) * sh;
     const dir = new THREE.Vector3(
       Math.sin(this.yaw) * Math.cos(this.pitch),
       -Math.sin(this.pitch),
@@ -238,6 +264,13 @@ export class PlayerController {
     this.camDist = allowed < this.camDist ? allowed : this.camDist + (allowed - this.camDist) * Math.min(1, dt * 3);
     const firstPerson = this.camDist < 0.7;
     this.char.setHeadVisible(!firstPerson);
+    // 画面の揺れ
+    this.shakeT += dt;
+    this.shakeAmp *= Math.exp(-dt * 5);
+    if (this.shakeAmp > 0.002) {
+      const a = this.shakeAmp;
+      pivot.add(new THREE.Vector3(Math.sin(this.shakeT * 47) * a * 0.12, Math.sin(this.shakeT * 59 + 1) * a * 0.1, Math.sin(this.shakeT * 53 + 2) * a * 0.12));
+    }
     if (firstPerson) {
       const eye = this.m.pos.clone().add(new THREE.Vector3(0, 1.62, 0));
       this.camera.position.copy(eye);
