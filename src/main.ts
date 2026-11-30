@@ -16,6 +16,7 @@ import { FX } from './game/fx/fx';
 import { SkillSet, EmptySkill } from './game/skills/skill';
 import { MagmaHound, debugDogHead } from './game/skills/magma';
 import { MagmaBarrage } from './game/skills/magma2';
+import { MagmaEruption } from './game/skills/magma3';
 import { FORT, STREETS } from './world/layout';
 import './style.css';
 
@@ -90,7 +91,7 @@ async function main() {
       new EmptySkill('移動スキル', '（未実装）マグマの移動技'),
       new MagmaHound(),
       new MagmaBarrage(),
-      new EmptySkill('スキル 3', '（未実装）'),
+      new MagmaEruption(),
       new EmptySkill('スキル 4', '（未実装）いちばん大規模な技'),
     ],
     { player, camera, scene, col: world.col, fx, folk },
