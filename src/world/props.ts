@@ -65,7 +65,7 @@ export function cart(b: Batcher, x: number, y: number, z: number, ry: number) {
 export function lampPost(b: Batcher, x: number, z: number, y?: number): THREE.Vector3 {
   const g = y ?? terrainHeight(x, z);
   b.cylinder('ashlar', x, g + 0.25, z, 0.28, 0.34, 0.5, 8);
-  cCircle(x, g, z, 0.34, 0.5);
+  cCircle(x, g, z, 0.34, 0.36); // 台座は段差として上がれる高さ
   cCircle(x, g + 0.5, z, 0.12, 3.1);
   cBox(x, g + 3.5, z, 0.55, 0.85, 0.55);
   b.cylinder('iron', x, g + 2.0, z, 0.06, 0.09, 3.2, 8);

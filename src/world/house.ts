@@ -222,8 +222,11 @@ function mansardRoof(b: Batcher, w: number, d: number, yE: number) {
   b.box('trim', 0, yb, -Di, 2 * Xi + 0.2, 0.14, 0.16);
   b.box('trim', Xi, yb, 0, 0.16, 0.14, 2 * Di);
   b.box('trim', -Xi, yb, 0, 0.16, 0.14, 2 * Di);
-  // 当たり判定：急な下段は箱（ほぼ壁）、緩い上段は寄棟
-  cBox(0, yE, 0, 2 * X - inset, lowH + 0.05, 2 * D - inset);
+  // 当たり判定：急な下段は斜面に沿った 4 段の箱（壁の線から少しずつ奥へ。よじ登れる）、緩い上段は寄棟
+  for (let k = 0; k < 4; k++) {
+    const inK = inset * (k + 0.5) / 4;
+    cBox(0, yE + (k * lowH) / 4, 0, 2 * (X - inK), lowH / 4 + 0.02, 2 * (D - inK));
+  }
   cRoof('hip', 0, 0, 2 * Xi + 0.1, 2 * Di + 0.1, yb, yb + 1.15);
   return hipRoof(b, key, 2 * Xi, 2 * Di, yb, 1.1, 0.05);
 }

@@ -13,11 +13,12 @@ import { CameraRig } from './controls';
 import { PlayerController, stepMover, PHYS } from './game/player';
 import { Townsfolk } from './game/npc';
 import { FX } from './game/fx/fx';
-import { SkillSet, EmptySkill } from './game/skills/skill';
+import { SkillSet } from './game/skills/skill';
 import { MagmaHound, debugDogHead } from './game/skills/magma';
 import { MagmaBarrage } from './game/skills/magma2';
 import { MagmaEruption } from './game/skills/magma3';
 import { MagmaMeteor } from './game/skills/magma4';
+import { MagmaSlide } from './game/skills/magma0';
 import { FORT, STREETS } from './world/layout';
 import './style.css';
 
@@ -89,7 +90,7 @@ async function main() {
   const skills = new SkillSet(
     { name: 'マグマ', color: '#ff6a1a' },
     [
-      new EmptySkill('移動スキル', '（未実装）マグマの移動技'),
+      new MagmaSlide(),
       new MagmaHound(),
       new MagmaBarrage(),
       new MagmaEruption(),
@@ -246,7 +247,7 @@ async function main() {
       ? '<b>俯瞰</b> ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム　<kbd>2</kbd> 飛行 <kbd>3</kbd> キャラ操作'
       : rig.mode === 'fly'
         ? '<b>飛行</b> クリックで視点操作 / <kbd>W A S D</kbd> 移動 <kbd>E</kbd><kbd>Q</kbd> 上下 <kbd>Shift</kbd> 加速 / <kbd>1</kbd> 俯瞰'
-        : `<b>キャラ操作</b> クリックで視点操作 / <kbd>W A S D</kbd> ${player.autoRun ? '走る' : '歩く'} <kbd>Shift</kbd> ${player.autoRun ? '歩く' : '走る'} <kbd>R</kbd> 走る/歩く切替 <kbd>Space</kbd> ジャンプ / <kbd>1</kbd>〜<kbd>4</kbd>・左クリック スキル <kbd>Q</kbd> 移動スキル / <kbd>Tab</kbd> 俯瞰へ`;
+        : `<b>キャラ操作</b> クリックで視点操作 / <kbd>W A S D</kbd> ${player.autoRun ? '走る' : '歩く'} <kbd>Shift</kbd> ${player.autoRun ? '歩く' : '走る'} <kbd>R</kbd> 走る/歩く切替 <kbd>Space</kbd> ジャンプ / <kbd>1</kbd>〜<kbd>4</kbd>・左クリック スキル <kbd>Q</kbd> マグマ滑り ON/OFF（壁へ進むと貼り付き、<kbd>Space</kbd> で離れる） / <kbd>Tab</kbd> 俯瞰へ`;
   };
   updateHelp();
   const info = document.getElementById('info')!;

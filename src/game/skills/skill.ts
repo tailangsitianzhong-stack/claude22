@@ -112,6 +112,8 @@ export class SkillSet {
     if (!s) return;
     if (!s.implemented) { this.toast(`${s.name}：まだ作っていません`); return; }
     if (s.cd > 0 || this.busy) return;
+    // 壁に貼り付いている間・乗り移り中は、移動スキル（ON/OFF）以外は使えない
+    if (i !== 0 && this.ctx.player.climber.active) return;
     if (s.cast(this.ctx)) {
       if (!s.holdable) s.cd = s.cooldown;
       const r = this.slotEls[i].root;

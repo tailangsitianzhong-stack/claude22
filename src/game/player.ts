@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CollisionWorld } from './collision';
-import { Character } from './character';
+import { Character, type Pose } from './character';
+import { WallClimber } from './climb';
 import { terrainHeight } from '../world/terrain';
 
 /**
@@ -138,9 +139,16 @@ export class PlayerController {
   private shakeAmp = 0;
   private shakeT = 0;
   onRunToggle?: (v: boolean) => void;
+  /** 移動速度の倍率（マグマ滑りで 2 倍） */
+  speedMul = 1;
+  /** 壁に貼り付けるか（マグマ滑り中だけ true） */
+  climbEnabled = false;
+  climber: WallClimber;
+  private climbPose = false;
 
   constructor(private camera: THREE.PerspectiveCamera, private dom: HTMLElement, private col: CollisionWorld, spawn: THREE.Vector3) {
     this.char = new Character();
+    this.climber = new WallClimber(col);
     this.m = { pos: spawn.clone(), vel: new THREE.Vector3(), heading: Math.PI, grounded: false, swimming: false };
     this.m.pos.y = col.groundAt(spawn.x, spawn.z, terrainHeight(spawn.x, spawn.z) + 0.3);
     this.char.root.position.copy(this.m.pos);
@@ -204,6 +212,8 @@ export class PlayerController {
     const m = this.m;
     const wish = new THREE.Vector3();
     this.castLock = Math.max(0, this.castLock - dt);
+    this.climber.tick(dt);
+    if (this.updateClimb(dt)) return;
     if (this.active && this.castLock <= 0) {
       const k = this.keys;
       const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
@@ -217,9 +227,13 @@ export class PlayerController {
     // 既定は歩き。Shift を押している間（または R で切り替えた状態）は走る
     const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const running = this.autoRun !== shift;
-    const speed = m.swimming ? PHYS.swim : running ? PHYS.run : PHYS.walk;
+    const speed = m.swimming ? PHYS.swim : (running ? PHYS.run : PHYS.walk) * this.speedMul;
     if (stepMover(m, wish, speed, this.jumpBuffer > 0, dt, this.col)) this.jumpBuffer = 0;
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
+    // マグマ滑り中：壁へ向かって進むと貼り付く
+    if (this.climbEnabled && this.active && this.castLock <= 0 && this.climber.tryAttach(m, wish)) {
+      this.jumpBuffer = 0;
+    }
 
     // 進行方向へ体を向ける（走っているときほど素早く）。スキル中は狙う方向へ
     const hv = Math.hypot(m.vel.x, m.vel.z);
@@ -241,6 +255,72 @@ export class PlayerController {
     this.char.animate(dt, { speed: hv, vy: m.vel.y, grounded: m.grounded, swimming: m.swimming, turnRate: turn });
 
     if (this.active) this.updateCamera(dt);
+  }
+
+  /** 壁登り・乗り移りの最中なら処理して true を返す */
+  private updateClimb(dt: number): boolean {
+    const m = this.m;
+    const cl = this.climber;
+    if (cl.n && !this.climbEnabled) cl.detach(m, false);
+    if (!cl.active) {
+      if (this.climbPose) { this.char.action = null; this.climbPose = false; }
+      return false;
+    }
+    const k = this.keys;
+    if (cl.mantle) {
+      cl.updateMantle(m, dt);
+      this.setClimbPose(true);
+    } else {
+      const res = cl.updateWall(m, {
+        up: this.active ? (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) : 0,
+        side: this.active ? (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) : 0,
+        jump: this.jumpBuffer > 0,
+        fast: k.has('ShiftLeft') || k.has('ShiftRight'),
+      }, dt);
+      this.jumpBuffer = 0;
+      if (res === 'off') {
+        if (this.climbPose) { this.char.action = null; this.climbPose = false; }
+        return false;
+      }
+      this.setClimbPose(res === 'mantle');
+    }
+    // 壁の方を向く（乗り移り中はそのまま）
+    if (cl.n) m.heading = Math.atan2(-cl.n.x, -cl.n.z);
+    this.lastHeading = m.heading;
+    this.char.root.position.copy(m.pos);
+    this.char.root.rotation.y = m.heading;
+    this.char.animate(dt, { speed: 0, vy: 0, grounded: false, swimming: false });
+    if (this.active) this.updateCamera(dt);
+    return true;
+  }
+
+  /** 壁登りの姿勢（両手を上げて交互に伸ばし、膝を壁に当てる）と、乗り移りの姿勢 */
+  private setClimbPose(mantling: boolean) {
+    const cl = this.climber;
+    let pose: Partial<Pose>;
+    if (mantling) {
+      const t = cl.mantleT;
+      // 前半：腕で体を押し上げる。後半：片膝を上げて乗る
+      const a = Math.min(1, t / 0.6);
+      pose = {
+        shL: 2.2 - 1.8 * a, shR: 2.2 - 1.8 * a, shLo: 0.3, shRo: 0.3, elL: 1.0 - 0.8 * a, elR: 1.0 - 0.8 * a,
+        thL: 1.3 * a, knL: 1.8 * a, anL: 0.3, thR: 0.2, knR: 0.6, anR: 0.2,
+        chestP: 0.35 * a + 0.1, headP: -0.2,
+      };
+    } else {
+      const c = cl.climbed * 2.4;
+      const s = Math.sin(c);
+      pose = {
+        shL: 2.55 + 0.45 * s, shR: 2.55 - 0.45 * s, shLo: 0.32, shRo: 0.32,
+        elL: 0.75 - 0.45 * s, elR: 0.75 + 0.45 * s,
+        thL: 0.75 - 0.5 * s, knL: 1.35 - 0.45 * s, anL: 0.25,
+        thR: 0.75 + 0.5 * s, knR: 1.35 + 0.45 * s, anR: 0.25,
+        thLo: 0.12, thRo: 0.12,
+        chestP: 0.1, hipsP: 0.05, headP: -0.4, hipsR: 0.06 * s, chestY: 0.08 * s,
+      };
+    }
+    this.char.action = { pose, w: 1 };
+    this.climbPose = true;
   }
 
   private updateCamera(dt: number) {
