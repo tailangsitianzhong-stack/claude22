@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Batcher } from '../core/batcher';
 import { RNG } from '../core/noise';
 import { terrainHeight } from './terrain';
+import type { CollisionWorld } from '../game/collision';
 
 /**
  * 18 世紀の町家ジェネレーター。
@@ -32,12 +33,18 @@ export interface BuildingRecord {
   ry: number;
   size: THREE.Vector3; // w, h, d
   floors: number;
+  style?: string;
+  roof?: string;
+  /** 地面（基礎の下端）と最上部の高さ */
+  y0: number;
+  y1: number;
   /** 将来の破壊システム用：階×列のチャンク数 */
   chunks: { cols: number; floors: number };
 }
 
 export interface CityContext {
   b: Batcher;
+  col: CollisionWorld;
   records: BuildingRecord[];
   chimneys: THREE.Vector3[];
   wallLamps: THREE.Vector3[];
@@ -358,7 +365,7 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
         if (f === 0 && side === 1 && i === doorCol_i) {
           const grand = p.kind === 'grand';
           const dw = p.kind === 'warehouse' ? 2.6 : grand ? 1.6 : 1.15;
-          const dh = p.kind === 'warehouse' ? 3.3 : grand ? 2.9 : 2.45;
+          const dh = p.kind === 'warehouse' ? 3.3 : grand ? 2.9 : p.kind === 'shed' ? 1.95 : p.kind === 'hut' ? 2.15 : 2.45;
           door(b, x, floorY, zz, dw, dh, doorCol, trimKey, p.kind !== 'warehouse' && dh + 0.6 + dw / 2 < fh, lit());
           // 階段
           const rise = floorY - street;
@@ -409,6 +416,13 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
         if (p.kind === 'warehouse') wh = 1.3;
         let ySill = yb + (f === 0 ? 1.0 : 0.85);
         if (isTop) ySill = yb + 0.9;
+        // 小屋・物置は軒が低いので、窓が壁からはみ出さないよう小さくする
+        if (p.kind === 'shed' || p.kind === 'hut') {
+          ySill = yb + 0.95;
+          wh = Math.min(wh, fh - 1.55);
+          ww = 0.8;
+          if (wh < 0.5) continue;
+        }
         const balc = hasBalcony && side === 1 && f === 1 && (i === doorCol_i || (nCols >= 4 && rng.chance(0.3)));
         if (balc) {
           ySill = yb + 0.05;
@@ -439,7 +453,9 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
         const yb = f === 0 ? floorY : floorY + H0 + (f - 1) * Hf;
         for (let i = 0; i < n; i++) {
           const x = -d / 2 + (d * (i + 0.5)) / n;
-          windowUnit(b, x, yb + 0.95, 0.9, 1.5, w / 2, {
+          const sideH = Math.min(1.5, (f === 0 ? H0 : Hf) - 1.55);
+          if (sideH < 0.5) continue;
+          windowUnit(b, x, yb + 0.95, 0.9, sideH, w / 2, {
             lit: lit(), shutters: shutterCol, shuttersClosed: rng.chance(0.2), trimKey, keystone: false, flower: false, rng,
           });
         }
@@ -507,9 +523,9 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
     const n = Math.max(1, Math.floor(w / 2.8));
     for (let i = 0; i < n; i++) {
       const x = -w / 2 + (w * (i + 0.5)) / n;
-      dormer(b, 'slate', x, roofBase + 0.35, d / 2 - 0.15, rng.chance(0.35));
+      dormer(b, 'slate', x, roofBase + 0.35, d / 2 + 0.2, rng.chance(0.35));
       b.push(0, 0, 0, Math.PI);
-      dormer(b, 'slate', x, roofBase + 0.35, d / 2 - 0.15, false);
+      dormer(b, 'slate', x, roofBase + 0.35, d / 2 + 0.2, false);
       b.pop();
     }
     chimney(ctx, chimKey, chimCol, w / 2 - 0.7, roofBase + 2, 0, ridgeY + 0.9);
@@ -526,13 +542,19 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
   }
   b.pop();
 
+  const [ccx, ccz] = toW(0, jetty / 2);
+  ctx.col.box(ccx, ccz, w + 0.1, d + jetty + 0.1, p.ry, gMin - 2, ridgeY);
   ctx.records.push({
     id: p.id,
     kind: p.kind,
-    center: new THREE.Vector3(p.x, (floorY + ridgeY) / 2, p.z),
+    center: new THREE.Vector3(ccx, (gMin + ridgeY) / 2, ccz),
     ry: p.ry,
-    size: new THREE.Vector3(w, ridgeY - gMin, d + jetty),
+    size: new THREE.Vector3(w + 0.2, ridgeY - gMin, d + jetty + 0.2),
     floors: p.floors,
+    style: p.style,
+    roof: p.roof,
+    y0: gMin,
+    y1: ridgeY,
     chunks: { cols: nCols, floors: p.floors },
   });
 }

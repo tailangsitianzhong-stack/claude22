@@ -27,6 +27,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b09; col
 #spots { position: absolute; left: 16px; top: 52px; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }
 #spots button { font: inherit; font-size: 13px; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
   padding: 6px 12px; border-radius: 3px; cursor: pointer; text-align: left; backdrop-filter: blur(4px); min-width: 110px; }
+#spots button.play { border-color: var(--accent); color: #fff; background: rgba(120, 84, 24, 0.7); margin-bottom: 6px; }
 #spots button:hover { border-color: var(--accent); color: #fff; }
 #help { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); font-size: 13px; color: var(--ink);
   background: var(--panel); border: 1px solid var(--line); padding: 7px 14px; border-radius: 3px; white-space: nowrap;

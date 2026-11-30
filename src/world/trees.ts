@@ -94,7 +94,12 @@ transformed.z += sw * 0.6 * (position.y + 1.0);
     ]);
   }
 
+  /** 幹の位置（当たり判定用）: x, z, 半径, 根元の高さ */
+  trunks: [number, number, number, number][] = [];
+
   add(sp: Species, x: number, y: number, z: number, scale: number, rng: RNG, tint?: number) {
+    const tr: Partial<Record<Species, number>> = { plane: 0.4, cypress: 0.35, olive: 0.35, pine: 0.35, fruit: 0.22 };
+    if (tr[sp]) this.trunks.push([x, z, tr[sp]! * scale, y]);
     const base: Record<Species, number[]> = {
       plane: [0x5f7d3a, 0x6b8a40, 0x55722f],
       cypress: [0x2f4a2a, 0x34502c, 0x2a4326],

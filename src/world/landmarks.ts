@@ -13,19 +13,30 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** アーチ開口のある壁（Shape + 押し出し）。原点は下端中央、厚みは +Z 方向 */
 export function archWall(width: number, height: number, holes: { x: number; y: number; w: number; h: number }[], depth: number) {
+  // 下端に接する開口（門・アーケード）は外形に切り込みとして組み込む。
+  // 穴として渡すと外形と接してしまい、三角形分割で開口が消えてしまうため。
+  const bottom = holes.filter((h) => h.y <= 0.001).sort((a, b) => a.x - b.x);
+  const inner = holes.filter((h) => h.y > 0.001);
   const s = new THREE.Shape();
   s.moveTo(-width / 2, 0);
+  for (const h of bottom) {
+    const r = h.w / 2;
+    s.lineTo(h.x - r, 0);
+    s.lineTo(h.x - r, h.h - r);
+    s.absarc(h.x, h.h - r, r, Math.PI, 0, true);
+    s.lineTo(h.x + r, 0);
+  }
   s.lineTo(width / 2, 0);
   s.lineTo(width / 2, height);
   s.lineTo(-width / 2, height);
   s.lineTo(-width / 2, 0);
-  for (const h of holes) {
+  for (const h of inner) {
     const p = new THREE.Path();
     const r = h.w / 2;
     p.moveTo(h.x - r, h.y);
-    p.lineTo(h.x - r, h.y + h.h - r);
-    p.absarc(h.x, h.y + h.h - r, r, Math.PI, 0, true);
     p.lineTo(h.x + r, h.y);
+    p.lineTo(h.x + r, h.y + h.h - r);
+    p.absarc(h.x, h.y + h.h - r, r, 0, Math.PI, false);
     p.lineTo(h.x - r, h.y);
     s.holes.push(p);
   }
@@ -59,13 +70,14 @@ function lathe(b: Batcher, id: string, pts: [number, number][], seg = 20) {
 }
 
 // ----------------------------------------------------------------
-export function buildChurch(b: Batcher) {
+export function buildChurch(ctx: CityContext) {
+  const b = ctx.b;
   const base = terrainHeight(CHURCH.x, CHURCH.z);
   const rng = new RNG(1700);
   b.push(CHURCH.x, base, CHURCH.z, CHURCH.ry, [0.3, 0.7]);
   const W = 15, L = 40, H = 15;
   // 基壇
-  b.box('ashlar', 0, -0.8, 0, W + 18, 2.2, L + 6);
+  b.box('ashlar', 0, -0.8, 0, W + 24, 2.2, L + 6);
   // 正面の大階段（広場へ）
   const plazaY = terrainHeight(CHURCH.x, CHURCH.z + 30) - base;
   const steps = 7;
@@ -177,11 +189,26 @@ export function buildChurch(b: Batcher) {
   for (const x of [-5, -2.3, 2.3, 5]) b.box('trim', x, UH / 2, 0.22, 0.8, UH, 0.44);
   b.geom('rose', b.cached('rose', () => new THREE.CircleGeometry(2.1, 32)), 0, UH / 2 + 0.3, 0.06, { native: true });
   b.geom('trim', b.cached('roseRing', () => new THREE.RingGeometry(2.1, 2.6, 32)), 0, UH / 2 + 0.3, 0.3, {});
-  // 渦巻き（ボリュート）
+  // 渦巻き（ボリュート）：上層の脇から下層の肩へ流れる、正面から見て凹んだ曲線の袖壁
+  const R = 3.4;
   for (const sx of [-1, 1]) {
-    const v = b.cached('volute', () => new THREE.CylinderGeometry(3.6, 3.6, 0.9, 16, 1, false, 0, Math.PI / 2));
-    b.geom('trim', v, sx * UW / 2, 0, -0.5, { rx: Math.PI / 2, rz: sx > 0 ? 0 : Math.PI / 2, ry: 0 });
-    b.geom('trim', b.cached('scroll', () => new THREE.TorusGeometry(0.6, 0.22, 8, 16)), sx * (UW / 2 + 3.1), 0.7, -0.1, {});
+    const v = b.cached(`volute${sx}`, () => {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0);
+      if (sx > 0) {
+        sh.lineTo(R, 0);
+        sh.absarc(R, R, R, -Math.PI / 2, -Math.PI, true);
+      } else {
+        sh.lineTo(0, R);
+        sh.absarc(-R, R, R, 0, -Math.PI / 2, true);
+      }
+      sh.lineTo(0, 0);
+      return new THREE.ExtrudeGeometry(sh, { depth: 0.9, bevelEnabled: false, curveSegments: 14 });
+    });
+    b.geom('trim', v, sx * UW / 2, 0, -1.05, {});
+    // 足元の渦（巻き込み）と上端の小さな渦
+    b.cylinder('trim', sx * (UW / 2 + R - 0.45), 0.5, -0.55, 0.5, 0.5, 1.12, 16, { rx: Math.PI / 2 });
+    b.cylinder('trim', sx * (UW / 2 + 0.3), R - 0.1, -0.55, 0.32, 0.32, 1.06, 14, { rx: Math.PI / 2 });
     // 上の小尖塔（オベリスク）
     b.box('trim', sx * (FW / 2 - 0.4), 0.4, -0.3, 1.2, 0.8, 1.2);
     b.cylinder('trim', sx * (FW / 2 - 0.4), 1.6, -0.3, 0.12, 0.45, 1.8, 4, { ry: Math.PI / 4 });
@@ -193,7 +220,7 @@ export function buildChurch(b: Batcher) {
   b.pop();
 
   // ---- 鐘楼 ----
-  const TX = 13.2, TZ = 13;
+  const TX = 14.6, TZ = 11.5;
   const TWd = 7, TH2 = 27;
   b.box('ashlar', TX, TH2 / 2, TZ, TWd, TH2, TWd);
   for (const y of [9, 18]) b.box('trim', TX, y, TZ, TWd + 0.4, 0.45, TWd + 0.4);
@@ -238,6 +265,19 @@ export function buildChurch(b: Batcher) {
   cross(b, TX, BY + BH + 13.3, TZ, 1.0);
 
   b.pop();
+  // 当たり判定：基壇（乗れる）・身廊・翼廊・後陣・正面・鐘楼・階段
+  const col = ctx.col;
+  const cxw = CHURCH.x, czw = CHURCH.z;
+  col.box(cxw, czw, W + 24, L + 6, 0, base - 2, base + 0.3);
+  col.box(cxw, czw, W + 1, L, 0, base, base + 30);
+  col.box(cxw, czw - 8, TW + 1, TL + 1, 0, base, base + 20);
+  col.circle(cxw, czw - L / 2, 7, base, base + 17);
+  col.box(cxw, czw + L / 2 + 0.9, FW + 1, 2.0, 0, base, base + FH + 12);
+  col.box(cxw + TX, czw + TZ, TWd + 1, TWd + 1, 0, base, base + BY + BH + 15);
+  for (let i = 0; i < steps; i++) {
+    const top = 0.3 - (i * (0.3 - plazaY)) / steps;
+    col.box(cxw, czw + L / 2 + 3.2 + i * 0.4, 22, 0.42, 0, base + plazaY - 1, base + top);
+  }
   return { base, bellTop: new THREE.Vector3(CHURCH.x + TX, base + BY + BH + 13, CHURCH.z + TZ) };
 }
 
@@ -264,8 +304,11 @@ function pediment(b: Batcher, x: number, y: number, z: number, w: number, h: num
 }
 
 // ----------------------------------------------------------------
-export function buildTownHall(b: Batcher, flags: FlagSpot[]) {
+export function buildTownHall(ctx: CityContext, flags: FlagSpot[]) {
+  const b = ctx.b;
   const base = terrainHeight(TOWNHALL.x, TOWNHALL.z) + 0.25;
+  ctx.col.box(TOWNHALL.x, TOWNHALL.z, 17, 31, TOWNHALL.ry, base - 2, base + 0.1);
+  ctx.col.box(TOWNHALL.x, TOWNHALL.z, 16.4, 30.4, TOWNHALL.ry, base - 1, base + 18);
   const rng = new RNG(1750);
   b.push(TOWNHALL.x, base, TOWNHALL.z, TOWNHALL.ry, [0.1, 0.4]);
   const W = 30, D = 16, G = 5.2, F = 4.3;
@@ -345,9 +388,12 @@ function hipLocal(b: Batcher, key: string, w: number, d: number, yE: number, ph:
 }
 
 // ----------------------------------------------------------------
-export function buildFountain(b: Batcher) {
+export function buildFountain(ctx: CityContext) {
+  const b = ctx.b;
   const x = PLAZA.cx, z = PLAZA.cz;
   const base = terrainHeight(x, z);
+  ctx.col.circle(x, z, 5.2, base - 1, base + 0.85);
+  ctx.col.circle(x, z, 1.3, base, base + 7.5);
   b.push(x, base, z, Math.PI / 8);
   // 八角の水盤
   const rim = new THREE.Shape();
@@ -437,6 +483,8 @@ export function buildLighthouse(ctx: CityContext) {
   b.box('iron', 0, gy + 7.4, 0, 0.05, 1.4, 0.05);
   b.box('iron', 0.3, gy + 7.8, 0, 0.8, 0.3, 0.02);
   b.pop();
+  ctx.col.circle(x, z, 5.6, g - 2, g + 1.7);
+  ctx.col.circle(x, z, 3.7, g, g + gy + 7);
   // 灯台守の家
   buildHouse(ctx, { id: 9000, kind: 'house', x: x - 13, z: z - 6, ry: 0.4 + Math.PI, w: 9, d: 7, floors: 1, style: 'stone', roof: 'gable', roofMat: 'slate', shop: false, detached: true, seed: 42 });
   return new THREE.Vector3(x, g + gy + 2.8, z);
@@ -459,24 +507,38 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
     tips.push({ p: pt(a, 50), a });
   }
   const inner = outer.map((p) => p.clone().multiplyScalar((p.length() - 8) / p.length()));
-  // 押し出し用の形状（shape の y = -z）
-  const shp = new THREE.Shape(outer.map((p) => new THREE.Vector2(p.x, -p.y)));
-  shp.holes.push(new THREE.Path(inner.map((p) => new THREE.Vector2(p.x, -p.y)).reverse()));
+  const col = ctx.col;
+  const W2 = (p: THREE.Vector2) => new THREE.Vector2(cx + p.x, cz + p.y);
+  // 門の通路：門側の城壁（outer[14]→outer[0]）に幅 4.6m の切り欠きを入れる
+  const P = outer[outer.length - 1], Q = outer[0];
+  const Pi = inner[inner.length - 1], Qi = inner[0];
+  const u = Q.clone().sub(P).normalize(), ui = Qi.clone().sub(Pi).normalize();
+  const M = P.clone().add(Q).multiplyScalar(0.5), Mi = Pi.clone().add(Qi).multiplyScalar(0.5);
+  const hw = 2.3;
+  const A = M.clone().addScaledVector(u, -hw), Bo = M.clone().addScaledVector(u, hw);
+  const Ai = Mi.clone().addScaledVector(ui, -hw), Bi = Mi.clone().addScaledVector(ui, hw);
+  // 城壁本体：C 字形の多角形（外周 → 門の切り欠き → 内周を逆回り）
+  const wallPoly = [...outer, A, Ai, ...[...inner].reverse(), Bi, Bo];
+  // 中庭 + 門の通路の床
+  const floorPoly = [...inner, Ai, A, Bo, Bi];
   const H = 13.5;
-  const wallGeo = new THREE.ExtrudeGeometry(shp, { depth: H, bevelEnabled: false });
+  const wallGeo = new THREE.ExtrudeGeometry(new THREE.Shape(wallPoly.map((p) => new THREE.Vector2(p.x, -p.y))), { depth: H, bevelEnabled: false });
   wallGeo.rotateX(-Math.PI / 2);
   b.push(cx, 0, cz, 0, [0, 0]);
   b.geom('rubble', wallGeo, 0, y0 - 10, 0, {});
   wallGeo.dispose();
   // 塁壁の内側（稜堡の中）を土で埋めた台地
-  const fill = new THREE.ExtrudeGeometry(new THREE.Shape(inner.map((p) => new THREE.Vector2(p.x, -p.y))), { depth: 10, bevelEnabled: false });
+  const fill = new THREE.ExtrudeGeometry(new THREE.Shape(floorPoly.map((p) => new THREE.Vector2(p.x, -p.y))), { depth: 10, bevelEnabled: false });
   fill.rotateX(-Math.PI / 2);
   b.geom('cobble', fill, 0, y0 - 10, 0, {});
   fill.dispose();
+  col.poly(wallPoly.map(W2), y0 - 10, y0 + 3.5);
+  col.poly(floorPoly.map(W2), y0 - 10, y0);
   // 胸壁（外周に沿って銃眼付きのパラペット）
   const topY = y0 + 3.5;
   for (let i = 0; i < outer.length; i++) {
     const a = outer[i], c = outer[(i + 1) % outer.length];
+    const isGate = i === outer.length - 1;
     const len = a.distanceTo(c);
     const dir = c.clone().sub(a).normalize();
     const nrm = new THREE.Vector2(dir.y, -dir.x); // 外向き
@@ -484,13 +546,16 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
     const n = Math.max(1, Math.floor(len / 4));
     for (let k = 0; k < n; k++) {
       const t0 = (k / n) * len, t1 = ((k + 1) / n) * len;
+      const tm = (t0 + t1) / 2;
+      if (isGate && Math.abs(tm - len / 2) < hw + 2.5) continue;
       const seg = t1 - t0 - 1.2;
-      const m = a.clone().addScaledVector(dir, (t0 + t1) / 2).addScaledVector(nrm, -0.7);
+      const m = a.clone().addScaledVector(dir, tm).addScaledVector(nrm, -0.7);
       b.box('ashlar', m.x, topY + 0.75, m.y, 1.3, 1.5, seg, { ry: ang });
+      col.box(cx + m.x, cz + m.y, 1.3, seg, ang, topY, topY + 1.5);
     }
     // 外周の帯石
     const mid = a.clone().add(c).multiplyScalar(0.5).addScaledVector(nrm, 0.15);
-    b.box('trim', mid.x, topY - 1.6, mid.y, 0.6, 0.5, len + 0.3, { ry: ang });
+    if (!isGate) b.box('trim', mid.x, topY - 1.6, mid.y, 0.6, 0.5, len + 0.3, { ry: ang });
   }
   // 稜堡の先端の見張り小塔（エショーゲット）と大砲
   for (const t of tips) {
@@ -499,42 +564,66 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
     b.cylinder('slate', p.x, topY + 3.5, p.y, 0.05, 1.3, 1.8, 12);
     b.cylinder('ashlar', p.x, topY - 0.4, p.y, 0.3, 1.0, 1.2, 12);
     b.geom('gold', b.cached('ball', () => new THREE.SphereGeometry(0.35, 12, 8)), p.x, topY + 4.5, p.y, { sx: 0.5, sy: 0.5, sz: 0.5 });
+    col.circle(cx + p.x, cz + p.y, 1.0, topY, topY + 4.4);
     for (const da of [-0.12, 0.12]) {
       const cp = new THREE.Vector2(Math.sin(t.a + da) * 38, Math.cos(t.a + da) * 38);
       cannon(b, cp.x, y0 + 3.5, cp.y, t.a + da);
       cannons.push(new THREE.Vector3(cx + cp.x, y0 + 3.5, cz + cp.y));
     }
   }
-  // 塁壁の上面（通路）を内側から上がるスロープ
-  for (let i = 0; i < N; i++) {
-    const a = off + ((i + 0.5) / N) * Math.PI * 2 + Math.PI;
-    if (i === 0) continue;
-    const r = 18;
-    b.box('rubble', Math.sin(a) * r, y0 + 1.4, Math.cos(a) * r, 4, 0.6, 10, { ry: a, rx: 0.33 });
+  // 中庭から塁壁の上へ上がるスロープ（各城壁の内側に沿わせる）
+  for (let i = 1; i < N; i++) {
+    const th = off + (i - 0.5) * ((Math.PI * 2) / N);
+    const rr = 23 * Math.cos(Math.PI / N - 0.3) - 1.8;
+    const rcx = Math.sin(th) * rr, rcz = Math.cos(th) * rr;
+    const ry = th + Math.PI / 2;
+    const yt = topY;
+    b.push(rcx, 0, rcz, ry);
+    b.quad('rubble', V(1.75, y0, -6), V(-1.75, y0, -6), V(-1.75, yt, 6), V(1.75, yt, 6));
+    b.tri('rubble', V(1.75, y0, -6), V(1.75, yt, 6), V(1.75, y0, 6));
+    b.quad('rubble', V(-1.75, y0, 6), V(1.75, y0, 6), V(1.75, yt, 6), V(-1.75, yt, 6));
+    b.pop();
+    col.ramp(cx + rcx, cz + rcz, 3.5, 12, ry, y0, yt);
   }
-  // 門
-  const gx = Math.sin(gateDir) * 27.5, gz = Math.cos(gateDir) * 27.5;
-  b.push(gx, y0, gz, gateDir);
-  const gate = b.cached('fortGate', () => archWall(9, 6.5, [{ x: 0, y: -0.01, w: 3.6, h: 4.8 }], 2.0));
-  b.geom('ashlar', gate, 0, -0.4, 2.2, {});
-  b.quad('door', V(-1.8, -0.4, 2.15), V(1.8, -0.4, 2.15), V(1.8, 4.4, 2.15), V(-1.8, 4.4, 2.15), 0x5a3a22, [[0, 0], [2, 0], [2, 1], [0, 1]]);
-  pediment(b, 0, 6.4, 3.2, 9.4, 2.0, 0.8);
-  b.box('trim', -2.6, 3.0, 4.35, 0.7, 6.0, 0.4);
-  b.box('trim', 2.6, 3.0, 4.35, 0.7, 6.0, 0.4);
-  // 跳ね橋（木）
-  b.box('wood', 0, -0.25, 9, 3.4, 0.3, 9);
-  b.box('iron', -1.6, 2.5, 6.0, 0.06, 6.5, 0.06, { rx: 0.6 });
-  b.box('iron', 1.6, 2.5, 6.0, 0.06, 6.5, 0.06, { rx: 0.6 });
+  // 門（城壁の外面に付けた門構え。通路は実際に通れる）
+  b.push(M.x, y0, M.y, gateDir);
+  const gate = b.cached('fortGate', () => archWall(9, 6.5, [{ x: 0, y: 0, w: 3.6, h: 4.8 }], 1.6));
+  b.geom('ashlar', gate, 0, 0, 0, {});
+  pediment(b, 0, 6.5, 1.0, 9.4, 2.0, 0.8);
+  b.box('trim', -2.6, 3.2, 1.75, 0.7, 6.4, 0.4);
+  b.box('trim', 2.6, 3.2, 1.75, 0.7, 6.4, 0.4);
+  // 上げた落とし格子
+  for (let k = 0; k < 6; k++) b.box('iron', -1.5 + k * 0.6, 5.6, 0.9, 0.06, 1.4, 0.06);
+  b.box('iron', 0, 5.0, 0.9, 3.4, 0.08, 0.08);
   b.pop();
+  col.box(cx + M.x + Math.sin(gateDir) * 0.8 + Math.cos(gateDir) * 3.4, cz + M.y + Math.cos(gateDir) * 0.8 - Math.sin(gateDir) * 3.4, 2.2, 1.6, gateDir, y0, y0 + 8);
+  col.box(cx + M.x + Math.sin(gateDir) * 0.8 - Math.cos(gateDir) * 3.4, cz + M.y + Math.cos(gateDir) * 0.8 + Math.sin(gateDir) * 3.4, 2.2, 1.6, gateDir, y0, y0 + 8);
+  // 門へ上る石の坂道（外の地面から門の高さまで）
+  const Lr = 28;
+  const ex = cx + M.x + Math.sin(gateDir) * Lr, ez = cz + M.y + Math.cos(gateDir) * Lr;
+  const yE = terrainHeight(ex, ez) + 0.05;
+  const yb = Math.min(yE, y0 - 7) - 2;
+  b.push(M.x, 0, M.y, gateDir);
+  b.quad('cobble', V(2.3, y0, 0), V(-2.3, y0, 0), V(-2.3, yE, Lr), V(2.3, yE, Lr));
+  b.quad('rubble', V(2.3, yb, Lr), V(2.3, yb, 0), V(2.3, y0, 0), V(2.3, yE, Lr));
+  b.quad('rubble', V(-2.3, yb, 0), V(-2.3, yb, Lr), V(-2.3, yE, Lr), V(-2.3, y0, 0));
+  const slope = Math.atan2(y0 - yE, Lr), sl = Math.hypot(Lr, y0 - yE);
+  for (const sx of [-1, 1]) b.box('ashlar', sx * 2.2, (y0 + yE) / 2 + 0.45, Lr / 2, 0.3, 0.9, sl, { rx: slope });
+  b.pop();
+  col.ramp(cx + M.x + Math.sin(gateDir) * Lr / 2, cz + M.y + Math.cos(gateDir) * Lr / 2, 4.6, Lr, gateDir, y0, yE);
+  for (const sx of [-1, 1]) {
+    const ox = Math.cos(gateDir) * 2.2 * sx, oz = -Math.sin(gateDir) * 2.2 * sx;
+    col.box(cx + M.x + Math.sin(gateDir) * Lr / 2 + ox, cz + M.y + Math.cos(gateDir) * Lr / 2 + oz, 0.3, Lr, gateDir, -20, y0 + 1);
+  }
   // 中庭の敷石
-  b.cylinder('flagstone', 0, y0 + 0.02, 0, 27, 27, 0.08, 20);
+  b.cylinder('flagstone', 0, y0 + 0.02, 0, 21, 21, 0.08, 20);
   b.pop();
   // 兵舎・火薬庫・司令官邸
   const toW = (lx: number, lz: number) => [cx + lx, cz + lz] as const;
-  const [b1x, b1z] = toW(Math.sin(gateDir + Math.PI) * 12, Math.cos(gateDir + Math.PI) * 12);
-  buildHouse(ctx, { id: 9100, kind: 'house', x: b1x, z: b1z, ry: gateDir, w: 22, d: 9, floors: 2, style: 'stone', roof: 'gable', roofMat: 'slate', shop: false, detached: true, seed: 901 });
-  const [b2x, b2z] = toW(Math.sin(gateDir + 2.2) * 13, Math.cos(gateDir + 2.2) * 13);
-  buildHouse(ctx, { id: 9101, kind: 'house', x: b2x, z: b2z, ry: gateDir + 2.2 + Math.PI, w: 16, d: 8, floors: 2, style: 'stone', roof: 'hip', roofMat: 'slate', shop: false, detached: true, seed: 902 });
+  const [b1x, b1z] = toW(Math.sin(gateDir + Math.PI) * 10, Math.cos(gateDir + Math.PI) * 10);
+  buildHouse(ctx, { id: 9100, kind: 'house', x: b1x, z: b1z, ry: gateDir, w: 18, d: 9, floors: 2, style: 'stone', roof: 'gable', roofMat: 'slate', shop: false, detached: true, seed: 901 });
+  const [b2x, b2z] = toW(Math.sin(gateDir + 2.2) * 11, Math.cos(gateDir + 2.2) * 11);
+  buildHouse(ctx, { id: 9101, kind: 'house', x: b2x, z: b2z, ry: gateDir + 2.2 + Math.PI, w: 14, d: 8, floors: 2, style: 'stone', roof: 'hip', roofMat: 'slate', shop: false, detached: true, seed: 902 });
   const [b3x, b3z] = toW(Math.sin(gateDir - 2.2) * 13, Math.cos(gateDir - 2.2) * 13);
   // 火薬庫：分厚い石造りの低い建物
   b.push(b3x, y0, b3z, gateDir - 2.2);
@@ -545,6 +634,8 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
   b.pop();
   b.box('door', 0, 1.2, 3.02, 1.4, 2.4, 0.06);
   b.pop();
+  col.box(b3x, b3z, 8.4, 6.8, gateDir - 2.2, y0, y0 + 6.2);
+  col.circle(cx, cz, 0.25, y0, y0 + 18);
   // 旗竿
   b.cylinder('woodDark', cx, y0 + 9, cz, 0.12, 0.2, 18, 8);
   b.geom('gold', b.cached('ball', () => new THREE.SphereGeometry(0.35, 12, 8)), cx, y0 + 18.2, cz, {});
@@ -580,9 +671,11 @@ function cannonballs(b: Batcher, x: number, y: number, z: number) {
 
 // ----------------------------------------------------------------
 /** 風車：塔は静的、羽根は回転する別グループ */
-export function buildWindmill(b: Batcher, specs: ConstructorParameters<typeof Batcher>[0]) {
+export function buildWindmill(ctx: CityContext, specs: ConstructorParameters<typeof Batcher>[0]) {
+  const b = ctx.b;
   const x = WINDMILL.x, z = WINDMILL.z;
   const g = terrainHeight(x, z);
+  ctx.col.circle(x, z, 4.6, g - 2, g + 15);
   const face = -0.75; // 町と海の方へ向ける
   b.push(x, g, z, face);
   b.cylinder('rubble', 0, 0.3, 0, 4.6, 4.8, 1.6, 16);
@@ -627,7 +720,8 @@ export function buildWindmill(b: Batcher, specs: ConstructorParameters<typeof Ba
 }
 
 // ----------------------------------------------------------------
-export function buildMole(b: Batcher, lamps: THREE.Vector3[]) {
+export function buildMole(ctx: CityContext, lamps: THREE.Vector3[]) {
+  const b = ctx.b;
   const top = 3.4;
   for (let i = 0; i < MOLE.length - 1; i++) {
     const [ax, az] = MOLE[i], [bx, bz] = MOLE[i + 1];
@@ -636,6 +730,9 @@ export function buildMole(b: Batcher, lamps: THREE.Vector3[]) {
     const mx = (ax + bx) / 2, mz = (az + bz) / 2;
     b.push(mx, 0, mz, ry, [i * 0.37, 0]);
     b.box('rubble', 0, (top - 9) / 2, 0, 10, top + 9, len + 5);
+    ctx.col.box(mx, mz, 10, len + 5, ry, -9, top + 0.03);
+    // 外海側の胸壁（ローカル -X）
+    ctx.col.box(mx - Math.cos(ry) * 4.4, mz + Math.sin(ry) * 4.4, 1.4, len + 5, ry, top, top + 1.5);
     b.box('flagstone', 0, top + 0.02, 0, 9.2, 0.05, len + 4.6);
     // 外海側の胸壁
     b.box('ashlar', -4.4, top + 0.7, 0, 1.2, 1.4, len + 5);
@@ -648,6 +745,8 @@ export function buildMole(b: Batcher, lamps: THREE.Vector3[]) {
   }
   // 先端の灯標
   const [ex, ez] = MOLE[MOLE.length - 1];
+  ctx.col.circle(ex + 4, ez + 1, 6.8, -9, top + 3);
+  ctx.col.circle(ex + 4, ez + 1, 2.2, top, top + 12);
   b.push(ex + 4, 0, ez + 1, 0);
   b.cylinder('rubble', 0, top - 3, 0, 6.2, 6.8, 12, 16);
   b.cylinder('ashlar', 0, top + 4.5, 0, 1.6, 2.1, 9, 16);

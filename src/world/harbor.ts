@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Batcher } from '../core/batcher';
+import type { CityContext } from './house';
 import { RNG } from '../core/noise';
 import { HARBOR, QUAY_Y, SHIPYARD } from './layout';
 import { terrainHeight } from './terrain';
@@ -14,7 +15,9 @@ export const PIERS: { x: number; len: number }[] = [
   { x: -134, len: 44 }, { x: -62, len: 54 }, { x: 12, len: 42 }, { x: 74, len: 34 },
 ];
 
-export function buildHarbor(b: Batcher, lamps: THREE.Vector3[]) {
+export function buildHarbor(ctx: CityContext, lamps: THREE.Vector3[]) {
+  const b = ctx.b;
+  const col = ctx.col;
   const rng = new RNG(1720);
   const { x0, x1, zQuay } = HARBOR;
   const len = x1 - x0;
@@ -44,7 +47,9 @@ export function buildHarbor(b: Batcher, lamps: THREE.Vector3[]) {
     for (let i = 0; i < 12; i++) {
       const y = QUAY_Y - i * 0.22;
       b.box('trim', sx + i * 0.32, y - 0.11, zQuay + 0.8, 0.34, 0.22 + i * 0.22 + 0.6, 1.6);
+      col.box(sx + i * 0.32, zQuay + 0.8, 0.34, 1.6, 0, -8, y);
     }
+    col.box(sx + 2, zQuay + 1.65, 4.6, 0.12, 0, -8, QUAY_Y + 0.4);
     b.box('ashlar', sx + 2, QUAY_Y - 2.4, zQuay + 1.65, 4.6, 5.4, 0.1);
   }
   // 街灯
@@ -55,6 +60,7 @@ export function buildHarbor(b: Batcher, lamps: THREE.Vector3[]) {
     const w = 6;
     const deckY = QUAY_Y - 0.15;
     b.box('wood', p.x, deckY, zQuay + p.len / 2, w, 0.25, p.len);
+    col.box(p.x, zQuay + p.len / 2, w, p.len, 0, -8, deckY + 0.125);
     for (let z = zQuay + 3; z <= zQuay + p.len; z += 4) {
       for (const sx of [-1, 1]) {
         b.cylinder('woodDark', p.x + sx * (w / 2 - 0.25), (deckY - 8) / 2, z, 0.24, 0.28, deckY + 8, 8, { color: 0x8a7a68 });
@@ -82,7 +88,10 @@ export function buildHarbor(b: Batcher, lamps: THREE.Vector3[]) {
   }
 
   // ---- 踏み車クレーン ----
-  for (const cx of [-98, 40]) treadwheelCrane(b, cx, zQuay - 4.5, rng);
+  for (const cx of [-98, 40]) {
+    treadwheelCrane(b, cx, zQuay - 4.5, rng);
+    col.box(cx + 0.6, zQuay - 4.5, 7.6, 6, 0, QUAY_Y - 1, QUAY_Y + 9);
+  }
 
   // ---- 荷物の山・荷車・展示の大砲 ----
   for (let k = 0; k < 26; k++) {

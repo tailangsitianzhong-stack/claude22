@@ -18,6 +18,7 @@ import { bench, garden, lampPost, laundry, marketStall, rock, stoneWall, well, w
 import { Vegetation } from './trees';
 import { buildShip, hullSpec, type ShipType } from './ships';
 import { Gulls, LighthouseBeam, Smoke, makeFlag, makeFlagMaterial } from './life';
+import { CollisionWorld } from '../game/collision';
 
 export interface ShipInstance {
   obj: THREE.Group;
@@ -31,6 +32,7 @@ export interface ShipInstance {
 export interface World {
   root: THREE.Group;
   buildings: BuildingRecord[];
+  col: CollisionWorld;
   stats: { buildings: number; trees: number; ships: number; meshes: number };
   update(t: number, night: number, sunLight: THREE.Color): void;
 }
@@ -51,7 +53,8 @@ export async function buildWorld(progress: Progress): Promise<World> {
   root.add(water.mesh);
 
   const b = new Batcher(specs, 72);
-  const ctx: CityContext = { b, records: [], chimneys: [], wallLamps: [], laundry: [] };
+  const col = new CollisionWorld();
+  const ctx: CityContext = { b, col, records: [], chimneys: [], wallLamps: [], laundry: [] };
   const lamps: THREE.Vector3[] = [];
   const flags: FlagSpot[] = [];
   const cannons: THREE.Vector3[] = [];
@@ -69,19 +72,19 @@ export async function buildWorld(progress: Progress): Promise<World> {
   for (const h of country) buildHouse(ctx, h);
 
   await progress('大聖堂・市庁舎・噴水を建設中…', 0.55);
-  buildChurch(b);
-  buildTownHall(b, flags);
-  buildFountain(b);
+  buildChurch(ctx);
+  buildTownHall(ctx, flags);
+  buildFountain(ctx);
 
   await progress('灯台・星形要塞・風車を建設中…', 0.6);
   const beamPos = buildLighthouse(ctx);
   buildFort(ctx, flags, cannons);
-  const mill = buildWindmill(b, specs);
+  const mill = buildWindmill(ctx, specs);
   root.add(mill.pivot);
-  buildMole(b, lamps);
+  buildMole(ctx, lamps);
 
   await progress('岸壁・桟橋・造船所を整備中…', 0.66);
-  buildHarbor(b, lamps);
+  buildHarbor(ctx, lamps);
 
   await progress('石畳を敷設中…', 0.7);
   buildStreets(b);
@@ -106,7 +109,10 @@ export async function buildWorld(progress: Progress): Promise<World> {
   }
   // 広場：市場の屋台・ベンチ・街灯・プラタナス
   for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) {
-    marketStall(b, PLAZA.cx - 16 + j * 6.5, PLAZA.cz - 12 + i * 7, Math.PI / 2 + (j ? Math.PI : 0), rng);
+    const sx = PLAZA.cx - 16 + j * 6.5, sz = PLAZA.cz - 12 + i * 7, sry = Math.PI / 2 + (j ? Math.PI : 0);
+    marketStall(b, sx, sz, sry, rng);
+    const sg = terrainHeight(sx, sz);
+    col.box(sx, sz, 3.2, 2.8, sry, sg - 1, sg + 1.0);
   }
   for (const [x, z] of [[-41, -88], [1, -88], [-41, -52], [1, -52]] as const) lamps.push(lampPost(b, x, z));
   for (let i = 0; i < 4; i++) {
@@ -123,7 +129,7 @@ export async function buildWorld(progress: Progress): Promise<World> {
     const g = terrainHeight(y.x, y.z);
     if (y.kind === 'tree') veg.add(rng.weighted([['fruit', 4], ['olive', 3], ['cypress', 2], ['plane', 1]] as const), y.x, g, y.z, rng.range(0.7, 1.05), rng);
     else if (y.kind === 'laundry') laundry(b, y.x, y.z, rng);
-    else if (y.kind === 'well') well(b, y.x, y.z);
+    else if (y.kind === 'well') { well(b, y.x, y.z); col.circle(y.x, y.z, 1.0, g - 1, g + 2.8); }
     else if (y.kind === 'woodpile') woodpile(b, y.x, y.z, rng);
     else if (y.kind === 'garden') garden(b, y.x, y.z, rng);
   }
@@ -133,6 +139,11 @@ export async function buildWorld(progress: Progress): Promise<World> {
 
   await progress('磯の岩を配置中…', 0.84);
   coastRocks(b, rng);
+
+  // 当たり判定：街灯・木の幹
+  for (const l of lamps) col.circle(l.x, l.z, 0.3, l.y - 4.5, l.y + 0.6);
+  for (const [x, z, r, y] of veg.trunks) col.circle(x, z, r, y - 1, y + 6);
+  col.finalize();
 
   await progress('メッシュを結合中…', 0.87);
   const city = b.build('city');
@@ -214,6 +225,7 @@ export async function buildWorld(progress: Progress): Promise<World> {
   return {
     root,
     buildings: ctx.records,
+    col,
     stats: { buildings: ctx.records.length, trees: veg.count(), ships: ships.length, meshes },
     update(t: number, night: number, sunLight: THREE.Color) {
       water.update(t, night);

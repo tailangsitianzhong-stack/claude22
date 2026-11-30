@@ -10,6 +10,9 @@ import { SkySystem } from './world/sky';
 import { waterState } from './world/water';
 import { SPOTS } from './world/layout';
 import { CameraRig } from './controls';
+import { PlayerController } from './game/player';
+import { Townsfolk } from './game/npc';
+import { FORT } from './world/layout';
 import './style.css';
 
 const params = new URLSearchParams(location.search);
@@ -56,13 +59,39 @@ async function main() {
   const world = await buildWorld(progress);
   scene.add(world.root);
 
-  const rig = new CameraRig(camera, renderer.domElement, world.buildings);
+  // プレイヤーキャラ（グラン通りの広場側に立たせておく）
+  const player = new PlayerController(camera, renderer.domElement, world.col, new THREE.Vector3(-20, 0, -44));
+  scene.add(player.char.root);
+  if (params.get('face')) player.char.setFace(params.get('face')!);
+  // 町の人
+  const folk = new Townsfolk(world.col, [
+    { x: -20, z: -70, r: 17, n: 7 },
+    { x: -45, z: 40, r: 14, n: 3 },
+    { x: 35, z: 39, r: 10, n: 2 },
+    { x: -21, z: -15, r: 4, n: 2 },
+    { x: FORT.x, z: FORT.z, r: 9, n: 2 },
+  ]);
+  scene.add(folk.group);
+
+  const rig = new CameraRig(camera, renderer.domElement, player);
   rig.orbit.target.set(...start.target);
   const spot = params.get('spot');
   if (spot) {
     const s = SPOTS.find((q) => q.name === spot) ?? SPOTS[Number(spot)] ?? start;
     camera.position.set(...s.pos);
     rig.orbit.target.set(...s.target);
+  }
+  // 点検モード：?inspect=建物番号 で、その建物の正面にカメラを置く
+  if (params.get('inspect')) {
+    const rec = world.buildings[Number(params.get('inspect'))];
+    if (rec) {
+      const fx = Math.sin(rec.ry), fz = Math.cos(rec.ry);
+      const dist = Math.max(rec.size.x, rec.size.y) * 1.3 + 6;
+      const side = Number(params.get('side') ?? 0.5);
+      const dx = fx * Math.cos(side) - fz * Math.sin(side) * -1, dz = fz * Math.cos(side) + fx * Math.sin(side);
+      camera.position.set(rec.center.x + dx * dist, rec.center.y + rec.size.y * 0.35 + 2, rec.center.z + dz * dist);
+      rig.orbit.target.copy(rec.center);
+    }
   }
   if (params.get('cam')) {
     const c = params.get('cam')!.split(',').map(Number);
@@ -116,12 +145,47 @@ async function main() {
   fG.add(settings, 'bloomStrength', 0, 2, 0.01).name('ブルーム強度').onChange((v: number) => { bloom.strength = v; });
   fG.add(settings, 'resolution', 0.5, 2, 0.25).name('解像度').onChange(resize);
   const modeObj = { mode: 'orbit' };
-  const modeCtl = gui.add(modeObj, 'mode', { 俯瞰: 'orbit', 飛行: 'fly', 歩行: 'walk' }).name('視点 [1/2/3]').onChange((m: 'orbit' | 'fly' | 'walk') => rig.setMode(m));
+  const modeCtl = gui.add(modeObj, 'mode', { 俯瞰: 'orbit', 飛行: 'fly', キャラ操作: 'play' }).name('視点 [1/2/3]').onChange((m: 'orbit' | 'fly' | 'play') => rig.setMode(m));
+  // キャラの見た目
+  const fC = gui.addFolder('キャラ');
+  const look = {
+    shirt: '#' + player.char.outfit.shirt.toString(16).padStart(6, '0'),
+    pants: '#' + player.char.outfit.pants.toString(16).padStart(6, '0'),
+    skin: '#' + player.char.outfit.skin.toString(16).padStart(6, '0'),
+    face: () => faceInput.click(),
+    here: () => {
+      const p = new THREE.Vector3();
+      rig.focus(p);
+      player.teleport(p);
+    },
+  };
+  fC.addColor(look, 'shirt').name('シャツ').onChange((v: string) => player.char.setOutfit({ shirt: parseInt(v.slice(1), 16) }));
+  fC.addColor(look, 'pants').name('ズボン').onChange((v: string) => player.char.setOutfit({ pants: parseInt(v.slice(1), 16) }));
+  fC.addColor(look, 'skin').name('肌').onChange((v: string) => player.char.setOutfit({ skin: parseInt(v.slice(1), 16) }));
+  fC.add(look, 'face').name('顔の画像を貼る…');
+  fC.add(look, 'here').name('画面中央へキャラを移動');
+  const faceInput = document.createElement('input');
+  faceInput.type = 'file';
+  faceInput.accept = 'image/*';
+  const loadFace = (f?: File) => {
+    if (!f || !f.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(f);
+    player.char.setFace(url);
+  };
+  faceInput.onchange = () => loadFace(faceInput.files?.[0]);
+  // 画像をドラッグ＆ドロップしても顔になる
+  addEventListener('dragover', (e) => e.preventDefault());
+  addEventListener('drop', (e) => { e.preventDefault(); loadFace(e.dataTransfer?.files?.[0]); });
   rig.onModeChange = (m) => { modeObj.mode = m; modeCtl.updateDisplay(); updateHelp(); };
   if (params.has('nogui')) gui.hide();
 
   // 名所ボタン
   const spots = document.getElementById('spots')!;
+  const playBtn = document.createElement('button');
+  playBtn.textContent = '▶ キャラ操作';
+  playBtn.className = 'play';
+  playBtn.onclick = () => rig.setMode('play');
+  spots.appendChild(playBtn);
   for (const s of SPOTS) {
     const btn = document.createElement('button');
     btn.textContent = s.name;
@@ -131,10 +195,10 @@ async function main() {
   const help = document.getElementById('help')!;
   const updateHelp = () => {
     help.innerHTML = rig.mode === 'orbit'
-      ? '<b>俯瞰</b> ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム　<kbd>2</kbd> 飛行 <kbd>3</kbd> 歩行'
+      ? '<b>俯瞰</b> ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム　<kbd>2</kbd> 飛行 <kbd>3</kbd> キャラ操作'
       : rig.mode === 'fly'
         ? '<b>飛行</b> クリックで視点操作 / <kbd>W A S D</kbd> 移動 <kbd>E</kbd><kbd>Q</kbd> 上下 <kbd>Shift</kbd> 加速 / <kbd>1</kbd> 俯瞰'
-        : '<b>歩行</b> クリックで視点操作 / <kbd>W A S D</kbd> 歩く <kbd>Shift</kbd> 走る <kbd>Space</kbd> ジャンプ / <kbd>1</kbd> 俯瞰';
+        : '<b>キャラ操作</b> クリックで視点操作 / <kbd>W A S D</kbd> 移動 <kbd>Shift</kbd> ダッシュ <kbd>Space</kbd> ジャンプ / ホイール: 距離（最小で一人称） / <kbd>1</kbd> 俯瞰';
   };
   updateHelp();
   const info = document.getElementById('info')!;
@@ -158,7 +222,9 @@ async function main() {
       settings.hours = (settings.hours + dt * settings.speed) % 24;
       hoursCtl.updateDisplay();
     }
+    player.update(dt);
     rig.update(dt);
+    folk.update(dt, camera.position);
     rig.focus(focus);
     sky.update(settings.hours, focus, camera, t);
     lightCol.copy(sky.sun.color).multiplyScalar(0.35 + sky.day * 0.65).lerp(new THREE.Color(0.25, 0.28, 0.35), sky.night * 0.8);
@@ -173,7 +239,8 @@ async function main() {
     requestAnimationFrame(loop);
   };
   loop();
-  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene };
+  if (params.get('mode') === 'play') rig.setMode('play');
+  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk };
 }
 
 main().catch((e) => {
