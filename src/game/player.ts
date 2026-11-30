@@ -15,34 +15,42 @@ export interface Mover {
   heading: number;
   grounded: boolean;
   swimming: boolean;
+  /** 地面を離れてからの時間（崖から一歩出た直後でもジャンプできる猶予） */
+  airTime?: number;
 }
 
 export const PHYS = {
-  radius: 0.28,
-  height: 1.79,
+  radius: 0.27,
+  height: 1.8,
   step: 0.45,
   gravity: 19,
-  jump: 5.4,
-  walk: 4.2,
-  run: 7.6,
-  swim: 2.3,
+  jump: 5.6,
+  walk: 2.1,
+  run: 6.2,
+  swim: 2.0,
   /** 泳いでいるときの足元の高さ（水面 0 に対して） */
   swimFeet: -0.95,
+  /** 崖から出た後でもジャンプを受け付ける時間 */
+  coyote: 0.12,
 };
 
-/** 共通の移動処理（プレイヤーと町の人で使い回す） */
-export function stepMover(m: Mover, wish: THREE.Vector3, speed: number, jump: boolean, dt: number, col: CollisionWorld) {
+/**
+ * 共通の移動処理（プレイヤーと町の人で使い回す）。
+ * 戻り値：このフレームで踏み切ったら true
+ */
+export function stepMover(m: Mover, wish: THREE.Vector3, speed: number, jump: boolean, dt: number, col: CollisionWorld): boolean {
   const p = m.pos;
-  const accel = m.grounded || m.swimming ? 14 : 3;
+  const R = PHYS.radius, H = PHYS.height;
+  // 地上は素早く、空中は少しだけ方向を変えられる
+  const accel = m.grounded || m.swimming ? (wish.lengthSq() > 0 ? 12 : 16) : 2.5;
   const target = wish.clone().multiplyScalar(speed);
   m.vel.x += (target.x - m.vel.x) * Math.min(1, accel * dt);
   m.vel.z += (target.z - m.vel.z) * Math.min(1, accel * dt);
 
-  // 速いときは細かく刻んで壁抜けを防ぐ
   // 泳いでいるときは岸の階段・浜へ上がれるよう段差の許容を大きくする
   const stepNow = m.grounded ? PHYS.step : m.swimming ? 0.95 : 0.2;
   const dist = Math.hypot(m.vel.x, m.vel.z) * dt;
-  const n = Math.max(1, Math.ceil(dist / 0.2));
+  const n = Math.max(1, Math.ceil(dist / 0.15));
   // 地形の急な段差（岸壁・崖）は壁として扱う。軸ごとに試して壁沿いに滑らせる
   const tooHigh = (x: number, z: number) => terrainHeight(x, z) > p.y + stepNow;
   for (let i = 0; i < n; i++) {
@@ -51,25 +59,46 @@ export function stepMover(m: Mover, wish: THREE.Vector3, speed: number, jump: bo
     if (tooHigh(p.x, p.z)) { p.x = ox; m.vel.x = 0; }
     p.z += (m.vel.z * dt) / n;
     if (tooHigh(p.x, p.z)) { p.z = oz; m.vel.z = 0; }
-    col.resolve(p, PHYS.radius, PHYS.height, stepNow);
+    const bx = p.x, bz = p.z;
+    if (col.resolve(p, R, H, stepNow)) {
+      // 押し戻された分だけ壁に向かう速度を消す（壁沿いに滑る）
+      const nx = p.x - bx, nz = p.z - bz;
+      const l = Math.hypot(nx, nz);
+      if (l > 1e-5) {
+        const dot = (m.vel.x * nx + m.vel.z * nz) / l;
+        if (dot < 0) { m.vel.x -= (dot * nx) / l; m.vel.z -= (dot * nz) / l; }
+      }
+    }
   }
 
   const ground = col.groundAt(p.x, p.z, p.y, stepNow);
   const deep = ground < PHYS.swimFeet - 0.15;
   if (deep && p.y <= PHYS.swimFeet + 0.05) {
-    // 泳ぐ
     m.swimming = true;
     m.grounded = false;
     m.vel.y = 0;
+    m.airTime = 0;
     p.y += (PHYS.swimFeet - p.y) * Math.min(1, dt * 6);
-    return;
+    return false;
   }
   m.swimming = false;
-  if (jump && m.grounded) {
+  let jumped = false;
+  const canJump = m.grounded || (m.airTime ?? 0) < PHYS.coyote && m.vel.y <= 0;
+  if (jump && canJump) {
     m.vel.y = PHYS.jump;
     m.grounded = false;
+    m.airTime = PHYS.coyote; // 二段ジャンプ防止
+    jumped = true;
   }
   m.vel.y -= PHYS.gravity * dt;
+  // 頭上の天井（バルコニー・軒・アーチ）に頭をぶつけたら止まる
+  if (m.vel.y > 0) {
+    const ceil = col.ceilingAt(p.x, p.z, p.y + H - 0.05);
+    if (p.y + H + m.vel.y * dt > ceil) {
+      p.y = Math.max(p.y, ceil - H);
+      m.vel.y = 0;
+    }
+  }
   p.y += m.vel.y * dt;
   if (p.y <= ground) {
     p.y = ground;
@@ -82,8 +111,10 @@ export function stepMover(m: Mover, wish: THREE.Vector3, speed: number, jump: bo
   } else {
     m.grounded = false;
   }
+  m.airTime = m.grounded ? 0 : (m.airTime ?? 0) + dt;
   // 水に落ちたら泳ぎへ
   if (deep && p.y < PHYS.swimFeet) p.y = PHYS.swimFeet;
+  return jumped;
 }
 
 export class PlayerController {
@@ -95,7 +126,12 @@ export class PlayerController {
   dist = 4.2;
   private camDist = 4.2;
   private keys = new Set<string>();
-  private jumpQueued = false;
+  /** ジャンプ入力を少しだけ覚えておく（着地直前に押しても跳べる） */
+  private jumpBuffer = 0;
+  /** R キーで「走る」を既定にする */
+  autoRun = false;
+  private lastHeading = Math.PI;
+  onRunToggle?: (v: boolean) => void;
 
   constructor(private camera: THREE.PerspectiveCamera, private dom: HTMLElement, private col: CollisionWorld, spawn: THREE.Vector3) {
     this.char = new Character();
@@ -107,7 +143,8 @@ export class PlayerController {
     addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
       this.keys.add(e.code);
-      if (e.code === 'Space' && this.active) { this.jumpQueued = true; e.preventDefault(); }
+      if (e.code === 'Space' && this.active) { this.jumpBuffer = 0.15; e.preventDefault(); }
+      if (e.code === 'KeyR' && this.active && !e.repeat) { this.autoRun = !this.autoRun; this.onRunToggle?.(this.autoRun); }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -159,22 +196,27 @@ export class PlayerController {
       if (k.has('KeyA') || k.has('ArrowLeft')) wish.sub(right);
       if (wish.lengthSq() > 0) wish.normalize();
     }
-    const fast = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const speed = m.swimming ? PHYS.swim : fast ? PHYS.run : PHYS.walk;
-    stepMover(m, wish, speed, this.jumpQueued, dt, this.col);
-    this.jumpQueued = false;
+    // 既定は歩き。Shift を押している間（または R で切り替えた状態）は走る
+    const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const running = this.autoRun !== shift;
+    const speed = m.swimming ? PHYS.swim : running ? PHYS.run : PHYS.walk;
+    if (stepMover(m, wish, speed, this.jumpBuffer > 0, dt, this.col)) this.jumpBuffer = 0;
+    this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
 
-    // 進行方向へ体を向ける
+    // 進行方向へ体を向ける（走っているときほど素早く）
     const hv = Math.hypot(m.vel.x, m.vel.z);
-    if (hv > 0.3) {
-      const target = Math.atan2(m.vel.x, m.vel.z);
+    if (hv > 0.3 && wish.lengthSq() > 0) {
+      const target = Math.atan2(wish.x, wish.z);
       let d = target - m.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      m.heading += d * Math.min(1, dt * 12);
+      m.heading += d * Math.min(1, dt * (m.grounded ? 10 : 4));
     }
+    let turn = m.heading - this.lastHeading;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn)) / Math.max(dt, 1e-4);
+    this.lastHeading = m.heading;
     this.char.root.position.copy(m.pos);
     this.char.root.rotation.y = m.heading;
-    this.char.animate(dt, hv, m.grounded, m.swimming);
+    this.char.animate(dt, { speed: hv, vy: m.vel.y, grounded: m.grounded, swimming: m.swimming, turnRate: turn });
 
     if (this.active) this.updateCamera(dt);
   }

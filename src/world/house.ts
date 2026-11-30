@@ -3,6 +3,7 @@ import type { Batcher } from '../core/batcher';
 import { RNG } from '../core/noise';
 import { terrainHeight } from './terrain';
 import type { CollisionWorld } from '../game/collision';
+import { cBox, cRamp, cRoof, cTag } from './colliders';
 
 /**
  * 18 世紀の町家ジェネレーター。
@@ -137,6 +138,10 @@ function balcony(b: Batcher, x: number, y: number, width: number, z: number) {
   for (const sx of [-1, 1]) for (let i = 1; i < 5; i++) {
     b.box('iron', x + sx * (width / 2 - 0.03), y + 0.5, z + (i / 5) * depth, 0.025, 1.0, 0.025);
   }
+  // 当たり判定：床・手すり（前と左右）
+  cBox(x, y - 0.16, z + depth / 2, width, 0.16, depth);
+  cBox(x, y, z + depth - 0.03, width, 1.05, 0.08);
+  for (const sx of [-1, 1]) cBox(x + sx * (width / 2 - 0.03), y, z + depth / 2, 0.08, 1.05, depth);
 }
 
 function door(b: Batcher, x: number, y: number, z: number, w: number, h: number, color: number, trimKey: string, fanlight: boolean, lit: boolean) {
@@ -167,6 +172,7 @@ function gableRoof(b: Batcher, key: string, wallKey: string, wallColor: THREE.Co
   b.box('woodDark', 0, ye - 0.06, -D + 0.04, 2 * X, 0.14, 0.1);
   // 棟瓦
   b.box(key, 0, yr + 0.05, 0, 2 * X + 0.05, 0.16, 0.34, { color: 0xd0d0d0 });
+  cRoof('gable', 0, 0, 2 * X, 2 * D, ye, yr + 0.1);
   if (closeGables) {
     const hw = w / 2, hd = d / 2;
     b.tri(wallKey, _p(hw, yE, hd), _p(hw, yE, -hd), _p(hw, yr - 0.05, 0), wallColor);
@@ -196,6 +202,7 @@ function hipRoof(b: Batcher, key: string, w: number, d: number, yE: number, ph: 
   b.box('woodDark', X - 0.04, ye - 0.06, 0, 0.1, 0.14, 2 * D);
   b.box('woodDark', -X + 0.04, ye - 0.06, 0, 0.1, 0.14, 2 * D);
   if (rx > 0.05) b.box(key, 0, yr + 0.05, 0, 2 * rx + 0.3, 0.16, 0.34, { color: 0xd0d0d0 });
+  if (ov > 0.1) cRoof('hip', 0, 0, 2 * X, 2 * D, ye, yr + 0.05);
   return yr;
 }
 
@@ -215,6 +222,9 @@ function mansardRoof(b: Batcher, w: number, d: number, yE: number) {
   b.box('trim', 0, yb, -Di, 2 * Xi + 0.2, 0.14, 0.16);
   b.box('trim', Xi, yb, 0, 0.16, 0.14, 2 * Di);
   b.box('trim', -Xi, yb, 0, 0.16, 0.14, 2 * Di);
+  // 当たり判定：急な下段は箱（ほぼ壁）、緩い上段は寄棟
+  cBox(0, yE, 0, 2 * X - inset, lowH + 0.05, 2 * D - inset);
+  cRoof('hip', 0, 0, 2 * Xi + 0.1, 2 * Di + 0.1, yb, yb + 1.15);
   return hipRoof(b, key, 2 * Xi, 2 * Di, yb, 1.1, 0.05);
 }
 
@@ -226,6 +236,8 @@ function dormer(b: Batcher, roofKey: string, x: number, y: number, z: number, li
   b.push(x, 0, z - dep / 2 + 0.1, 0);
   gableRoofDepthwise(b, roofKey, w, dep, y + h, 0.7);
   b.pop();
+  cBox(x, y, z - dep / 2 + 0.1, w + 0.1, h, dep);
+  cRoof('gable', x, z - dep / 2 + 0.1, dep + 0.2, w + 0.3, y + h, y + h + 0.7, Math.PI / 2);
 }
 
 /** 棟が Z 方向の小屋根（ドーマー・妻入り用） */
@@ -244,14 +256,10 @@ function chimney(ctx: CityContext, key: string, color: number | undefined, x: nu
   b.box('trim', x, top + 0.06, z, 1.0, 0.12, 0.75);
   b.cylinder('roofTile', x - 0.18, top + 0.3, z, 0.11, 0.13, 0.4, 8, { color: 0xb0b0b0 });
   b.cylinder('roofTile', x + 0.18, top + 0.26, z, 0.11, 0.13, 0.32, 8, { color: 0xb0b0b0 });
-  ctx.chimneys.push(localToWorld(b, x - 0.18, top + 0.55, z));
+  ctx.chimneys.push(b.toWorld(x - 0.18, top + 0.55, z));
+  cBox(x, yBase, z, 0.9, h + 0.15, 0.65);
 }
 
-/** 現在のフレームのローカル点 → ワールド（煙・灯りの記録用） */
-let currentFrame = new THREE.Matrix4();
-function localToWorld(_b: Batcher, x: number, y: number, z: number) {
-  return new THREE.Vector3(x, y, z).applyMatrix4(currentFrame);
-}
 
 export function buildHouse(ctx: CityContext, p: HousePlan) {
   const b = ctx.b;
@@ -276,7 +284,7 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
   const top = floorY + wallH;
 
   b.push(p.x, 0, p.z, p.ry, [rng.next() * 4, rng.next() * 4]);
-  currentFrame = new THREE.Matrix4().makeRotationY(p.ry).setPosition(p.x, 0, p.z);
+  cTag(`${p.kind}:${p.id}`);
 
   const tint = new THREE.Color(rng.pick(PLASTER_COLORS));
   let wallKey: string = p.style === 'stone' ? 'ashlar' : p.style;
@@ -308,6 +316,14 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
     }
   } else {
     b.box(wallKey, 0, wallBase + (wallH - 0.35) / 2, 0, w, wallH - 0.35, d, { color: wallColor });
+  }
+
+  // 当たり判定：壁（基礎込み）。木骨造は上階が前にせり出す
+  if (p.style === 'timber' && wallH > H0) {
+    cBox(0, gMin - 2, 0, w + 0.12, floorY + H0 - (gMin - 2), d + 0.12);
+    cBox(0, floorY + H0, jetty / 2, w, wallH - H0 + 0.1, d + jetty);
+  } else {
+    cBox(0, gMin - 2, 0, w + 0.12, top + 0.25 - (gMin - 2), d + 0.12);
   }
 
   const quoins = (p.style === 'plaster' || p.style === 'brick') && rng.chance(0.75);
@@ -375,12 +391,13 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
               const stepTop = floorY - s * (rise / steps);
               const bottom = street - 0.3;
               b.box('trim', x, (stepTop + bottom) / 2, zz + 0.17 + s * 0.32, dw + 0.7, stepTop - bottom, 0.34);
+              cBox(x, bottom, zz + 0.17 + s * 0.32, dw + 0.7, stepTop - bottom, 0.34);
             }
           }
           if (rng.chance(0.2)) {
             b.box('iron', x + dw / 2 + 0.5, floorY + 2.6, zz + 0.25, 0.05, 0.05, 0.5);
             b.box('lamp', x + dw / 2 + 0.5, floorY + 2.4, zz + 0.5, 0.24, 0.34, 0.24);
-            ctx.wallLamps.push(localToWorldNested(b, x + dw / 2 + 0.5, floorY + 2.4, zz + 0.5, side));
+            ctx.wallLamps.push(b.toWorld(x + dw / 2 + 0.5, floorY + 2.4, zz + 0.5));
           }
           continue;
         }
@@ -478,6 +495,7 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
       b.quad('cloth', _p(-aw / 2, y1 - 0.3, frontZ + out), _p(aw / 2, y1 - 0.3, frontZ + out), _p(aw / 2, y1, frontZ + out), _p(-aw / 2, y1, frontZ + out), ac,
         [[0, 0], [aw / 1.0, 0], [aw / 1.0, 1], [0, 1]]);
       for (const sx of [-1, 1]) b.box('iron', sx * aw / 2, (y0 + y1) / 2, frontZ + out / 2, 0.03, 0.03, out + 0.1, { rx: Math.atan2(y0 - y1, out) });
+      cRamp(0, frontZ + out / 2 + 0.03, aw, out, y0, y1, 0, 0.32);
     }
     // 吊り看板
     const sx = rng.chance(0.5) ? -1 : 1;
@@ -486,6 +504,7 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
     b.box('iron', hx, floorY + 3.45, frontZ + 0.2, 0.04, 0.5, 0.04, { rx: 0.7 });
     b.box('painted', hx, floorY + 3.25, frontZ + 0.85, 0.06, 0.6, 0.75, { color: rng.pick(FASCIA_COLORS) });
     b.box('gold', hx, floorY + 3.25, frontZ + 0.85, 0.08, 0.3, 0.4);
+    cBox(hx, floorY + 2.95, frontZ + 0.85, 0.1, 0.6, 0.75);
   }
 
   // ---- 屋根 ----
@@ -539,11 +558,11 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
     b.box(wallKey, 0, roofBase + (d * pitch) / 2, -d / 2 + 0.1, w, d * pitch, 0.2, { color: wallColor });
     for (const sx of [-1, 1]) b.tri(wallKey, _p(sx * w / 2, roofBase, d / 2), _p(sx * w / 2, roofBase, -d / 2), _p(sx * w / 2, roofBase + d * pitch, -d / 2), wallColor);
     ridgeY = yHi;
+    cRamp(0, 0, 2 * X, 2 * D, yHi + 0.05, yLo + 0.05, 0, 0.3);
   }
   b.pop();
 
   const [ccx, ccz] = toW(0, jetty / 2);
-  ctx.col.box(ccx, ccz, w + 0.1, d + jetty + 0.1, p.ry, gMin - 2, ridgeY);
   ctx.records.push({
     id: p.id,
     kind: p.kind,
@@ -557,9 +576,4 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
     y1: ridgeY,
     chunks: { cols: nCols, floors: p.floors },
   });
-}
-
-function localToWorldNested(_b: Batcher, x: number, y: number, z: number, side: number) {
-  const v = new THREE.Vector3(side === 1 ? x : -x, y, side === 1 ? z : -z);
-  return v.applyMatrix4(currentFrame);
 }

@@ -10,9 +10,9 @@ import { SkySystem } from './world/sky';
 import { waterState } from './world/water';
 import { SPOTS } from './world/layout';
 import { CameraRig } from './controls';
-import { PlayerController } from './game/player';
+import { PlayerController, stepMover, PHYS } from './game/player';
 import { Townsfolk } from './game/npc';
-import { FORT } from './world/layout';
+import { FORT, STREETS } from './world/layout';
 import './style.css';
 
 const params = new URLSearchParams(location.search);
@@ -164,6 +164,28 @@ async function main() {
   fC.addColor(look, 'skin').name('肌').onChange((v: string) => player.char.setOutfit({ skin: parseInt(v.slice(1), 16) }));
   fC.add(look, 'face').name('顔の画像を貼る…');
   fC.add(look, 'here').name('画面中央へキャラを移動');
+  player.onRunToggle = () => updateHelp();
+  // 当たり判定の表示（点検用）
+  const dbg = { show: params.has('colliders') };
+  let dbgLines: THREE.LineSegments | null = null;
+  const dbgCenter = new THREE.Vector3(1e9, 0, 0);
+  const refreshDebug = (force = false) => {
+    const c = new THREE.Vector3();
+    rig.focus(c);
+    if (!dbg.show) {
+      if (dbgLines) { scene.remove(dbgLines); dbgLines.geometry.dispose(); dbgLines = null; }
+      return;
+    }
+    if (!force && dbgLines && c.distanceTo(dbgCenter) < 40) return;
+    if (dbgLines) { scene.remove(dbgLines); dbgLines.geometry.dispose(); }
+    dbgLines = world.col.debugLines(c, 110);
+    dbgCenter.copy(c);
+    scene.add(dbgLines);
+  };
+  gui.add(dbg, 'show').name('当たり判定を表示 [H]').onChange(() => refreshDebug(true)).listen();
+  addEventListener('keydown', (e) => {
+    if (e.code === 'KeyH' && !e.repeat) { dbg.show = !dbg.show; refreshDebug(true); }
+  });
   const faceInput = document.createElement('input');
   faceInput.type = 'file';
   faceInput.accept = 'image/*';
@@ -198,7 +220,7 @@ async function main() {
       ? '<b>俯瞰</b> ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム　<kbd>2</kbd> 飛行 <kbd>3</kbd> キャラ操作'
       : rig.mode === 'fly'
         ? '<b>飛行</b> クリックで視点操作 / <kbd>W A S D</kbd> 移動 <kbd>E</kbd><kbd>Q</kbd> 上下 <kbd>Shift</kbd> 加速 / <kbd>1</kbd> 俯瞰'
-        : '<b>キャラ操作</b> クリックで視点操作 / <kbd>W A S D</kbd> 移動 <kbd>Shift</kbd> ダッシュ <kbd>Space</kbd> ジャンプ / ホイール: 距離（最小で一人称） / <kbd>1</kbd> 俯瞰';
+        : `<b>キャラ操作</b> クリックで視点操作 / <kbd>W A S D</kbd> ${player.autoRun ? '走る' : '歩く'} <kbd>Shift</kbd> ${player.autoRun ? '歩く' : '走る'} <kbd>R</kbd> 走る/歩く切替 <kbd>Space</kbd> ジャンプ / ホイール: 距離 / <kbd>H</kbd> 当たり判定 / <kbd>1</kbd> 俯瞰`;
   };
   updateHelp();
   const info = document.getElementById('info')!;
@@ -226,6 +248,7 @@ async function main() {
     rig.update(dt);
     folk.update(dt, camera.position);
     rig.focus(focus);
+    refreshDebug();
     sky.update(settings.hours, focus, camera, t);
     lightCol.copy(sky.sun.color).multiplyScalar(0.35 + sky.day * 0.65).lerp(new THREE.Color(0.25, 0.28, 0.35), sky.night * 0.8);
     world.update(t, sky.night, lightCol);
@@ -240,7 +263,7 @@ async function main() {
   };
   loop();
   if (params.get('mode') === 'play') rig.setMode('play');
-  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk };
+  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk, debug: { STREETS, stepMover, PHYS, V3: THREE.Vector3 } };
 }
 
 main().catch((e) => {

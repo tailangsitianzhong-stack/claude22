@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Batcher } from '../core/batcher';
 import { RNG } from '../core/noise';
 import { terrainHeight } from './terrain';
+import { cBox, cCircle, cRamp, cRoof } from './colliders';
 
 /** 街の小物：樽・木箱・袋・荷車・街灯・屋台・井戸・洗濯物など */
 
@@ -14,11 +15,15 @@ export function barrel(b: Batcher, x: number, y: number, z: number, s = 1, lying
   b.geom('wood', g, x + (lying ? 0.45 * s : 0), y + (lying ? 0.4 * s : 0), z, o);
   if (!lying) {
     for (const h of [0.15, 0.75]) b.cylinder('iron', x, y + h * s, z, 0.355 * s, 0.355 * s, 0.05 * s, 12);
+    cCircle(x, y, z, 0.38 * s, 0.9 * s);
+  } else {
+    cBox(x + 0.45 * s, y, z, 0.9 * s, 0.8 * s, 0.8 * s);
   }
 }
 
 export function crate(b: Batcher, x: number, y: number, z: number, s: number, ry = 0) {
   b.box('wood', x, y + s / 2, z, s, s, s, { ry });
+  cBox(x, y, z, s, s, s, ry);
   b.push(x, y, z, ry);
   for (const sy of [0.04, s - 0.04]) {
     b.box('woodDark', 0, sy, s / 2 + 0.005, s + 0.02, 0.08, 0.02);
@@ -39,6 +44,7 @@ export function sack(b: Batcher, x: number, y: number, z: number, ry: number) {
 
 export function cart(b: Batcher, x: number, y: number, z: number, ry: number) {
   b.push(x, y, z, ry);
+  cBox(0, 0, 0.1, 1.95, 1.5, 3.0);
   b.box('wood', 0, 0.95, 0, 1.6, 0.12, 2.8);
   b.box('wood', 0.75, 1.25, 0, 0.08, 0.5, 2.8);
   b.box('wood', -0.75, 1.25, 0, 0.08, 0.5, 2.8);
@@ -59,6 +65,9 @@ export function cart(b: Batcher, x: number, y: number, z: number, ry: number) {
 export function lampPost(b: Batcher, x: number, z: number, y?: number): THREE.Vector3 {
   const g = y ?? terrainHeight(x, z);
   b.cylinder('ashlar', x, g + 0.25, z, 0.28, 0.34, 0.5, 8);
+  cCircle(x, g, z, 0.34, 0.5);
+  cCircle(x, g + 0.5, z, 0.12, 3.1);
+  cBox(x, g + 3.5, z, 0.55, 0.85, 0.55);
   b.cylinder('iron', x, g + 2.0, z, 0.06, 0.09, 3.2, 8);
   b.box('iron', x, g + 3.55, z, 0.5, 0.06, 0.5);
   b.box('lamp', x, g + 3.85, z, 0.38, 0.55, 0.38);
@@ -72,6 +81,8 @@ export function bench(b: Batcher, x: number, z: number, ry: number) {
   const g = terrainHeight(x, z);
   b.push(x, g, z, ry);
   b.box('wood', 0, 0.45, 0, 1.8, 0.07, 0.45);
+  cBox(0, 0, 0, 1.85, 0.49, 0.5);
+  cBox(0, 0.49, -0.2, 1.85, 0.48, 0.1);
   b.box('wood', 0, 0.75, -0.2, 1.8, 0.35, 0.05, { rx: -0.15 });
   for (const sx of [-0.75, 0.75]) b.box('iron', sx, 0.22, 0, 0.06, 0.45, 0.4);
   b.pop();
@@ -83,6 +94,11 @@ export function marketStall(b: Batcher, x: number, z: number, ry: number, rng: R
   const col = rng.pick([0xb83a32, 0x2f5f8a, 0x3f7a4a, 0xc48a2a, 0x8a3a6a, 0xe8e0d0]);
   b.push(x, g, z, ry);
   for (const [px, pz] of [[-1.4, -1], [1.4, -1], [-1.4, 1], [1.4, 1]]) b.box('woodDark', px, 1.2, pz, 0.1, 2.4 + (pz < 0 ? 0.4 : 0), 0.1);
+  // 当たり判定：台・柱・日よけ
+  cBox(0, 0, 0.3, 2.9, 0.9, 1.4);
+  for (const [px, pz] of [[-1.4, -1], [1.4, -1], [-1.4, 1], [1.4, 1]]) cCircle(px, 0, pz, 0.09, 2.4);
+  cRamp(0, 0.1, 3.2, 2.6, 2.8, 2.4, 0, 0.12);
+  cBox(0.9, 0, -0.6, 0.7, 0.62, 0.7);
   b.box('wood', 0, 0.85, 0.3, 2.9, 0.08, 1.4);
   b.box('woodDark', 0, 0.45, 0.3, 2.8, 0.8, 1.3);
   b.quad('cloth', V(-1.6, 2.4, 1.4), V(1.6, 2.4, 1.4), V(1.6, 2.8, -1.2), V(-1.6, 2.8, -1.2), col, [[0, 0], [3, 0], [3, 1], [0, 1]]);
@@ -106,6 +122,9 @@ export function marketStall(b: Batcher, x: number, z: number, ry: number, rng: R
 export function well(b: Batcher, x: number, z: number) {
   const g = terrainHeight(x, z);
   b.cylinder('rubble', x, g + 0.45, z, 0.95, 1.0, 0.9, 12, { open: false });
+  cCircle(x, g - 0.5, z, 1.0, 1.4);
+  for (const sx of [-0.85, 0.85]) cBox(x + sx, g, z, 0.14, 2.35, 0.14);
+  cRoof('gable', x, z, 2.4, 1.8, g + 2.2, g + 2.8);
   b.cylinder('pool', x, g + 0.85, z, 0.75, 0.75, 0.03, 12);
   for (const sx of [-0.85, 0.85]) b.box('woodDark', x + sx, g + 1.4, z, 0.12, 2.0, 0.12);
   b.box('woodDark', x, g + 2.3, z, 1.9, 0.12, 0.12);
@@ -120,6 +139,7 @@ export function woodpile(b: Batcher, x: number, z: number, rng: RNG) {
   const g = terrainHeight(x, z);
   const ry = rng.range(0, Math.PI);
   b.push(x, g, z, ry);
+  cBox(-0.1, 0, 0, 2.0, 1.1, 1.4);
   for (let l = 0; l < 4; l++) for (let i = 0; i < 6 - l; i++) {
     b.cylinder('woodDark', -0.9 + i * 0.32 + l * 0.16, 0.15 + l * 0.27, 0, 0.14, 0.14, 1.4, 6, { rx: Math.PI / 2, color: 0xc0a080 });
   }
@@ -132,7 +152,10 @@ export function laundry(b: Batcher, x: number, z: number, rng: RNG) {
   const ry = rng.range(0, Math.PI);
   const len = rng.range(3.5, 5);
   b.push(x, g, z, ry);
-  for (const s of [-1, 1]) b.box('woodDark', s * len / 2, 1.2, 0, 0.1, 2.4, 0.1);
+  for (const s of [-1, 1]) {
+    b.box('woodDark', s * len / 2, 1.2, 0, 0.1, 2.4, 0.1);
+    cCircle(s * len / 2, 0, 0, 0.08, 2.4);
+  }
   b.box('rope', 0, 2.25, 0, len, 0.025, 0.025);
   const cols = [0xf2efe6, 0xe0d8c8, 0x7a9ac8, 0xc85a4a, 0xe8d090, 0x9ab89a, 0xf0f0f0];
   let t = -len / 2 + 0.3;
@@ -171,10 +194,11 @@ export function rock(b: Batcher, x: number, y: number, z: number, s: number, rng
     return geo;
   });
   b.geom('rubble', g, x, y, z, { sx: s, sy: s, sz: s, ry: rng.range(0, 6), rx: rng.range(-0.3, 0.3), color: 0xb0a898 });
+  cCircle(x, y - s * 0.8, z, s * 0.82, s * 1.45);
 }
 
 /** 田舎の石垣（地形に沿う）*/
-export function stoneWall(b: Batcher, pts: [number, number][], h = 1.1) {
+export function stoneWall(b: Batcher, pts: [number, number][], h = 1.1, skip?: (x: number, z: number) => boolean) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
     const len = Math.hypot(bx - ax, bz - az);
@@ -183,14 +207,16 @@ export function stoneWall(b: Batcher, pts: [number, number][], h = 1.1) {
     for (let k = 0; k < n; k++) {
       const t = (k + 0.5) / n;
       const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      if (skip?.(x, z)) continue;
       const g = terrainHeight(x, z);
       b.box('rubble', x, g + h / 2 - 0.2, z, 0.8, h + 0.4, len / n + 0.05, { ry });
+      cBox(x, g - 0.6, z, 0.8, h + 0.6, len / n + 0.05, ry);
     }
   }
 }
 
 /** 木の柵 */
-export function fence(b: Batcher, pts: [number, number][]) {
+export function fence(b: Batcher, pts: [number, number][], skip?: (x: number, z: number) => boolean) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
     const len = Math.hypot(bx - ax, bz - az);
@@ -199,13 +225,16 @@ export function fence(b: Batcher, pts: [number, number][]) {
     for (let k = 0; k <= n; k++) {
       const t = k / n;
       const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      if (skip?.(x, z)) continue;
       b.box('woodDark', x, terrainHeight(x, z) + 0.6, z, 0.12, 1.2, 0.12);
     }
     for (let k = 0; k < n; k++) {
       const t = (k + 0.5) / n;
       const x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      if (skip?.(x, z)) continue;
       const g = terrainHeight(x, z);
       b.box('wood', x, g + 0.95, z, 0.05, 0.1, len / n, { ry });
+      cBox(x, g - 0.3, z, 0.1, 1.35, len / n, ry);
       b.box('wood', x, g + 0.5, z, 0.05, 0.1, len / n, { ry });
     }
   }

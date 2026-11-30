@@ -3,11 +3,13 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
- * 低コストのブロック系スリムキャラ。
- * - 体は角の丸い箱だけで構成（パーツ 8 メッシュ・マテリアル 2 つ）
- * - 服は頂点カラーで塗り分け（初期服：黒いシャツ + 青いズボン）
- * - 顔は頭の前面に「絵を貼るだけ」の板。画像を差し替えれば顔が変わる
- * - 身長 約 1.79m（建物の 1 階 = 3.1〜3.7m に対して現実的な比率）
+ * 低コストのブロック系スリムキャラ（1 体 = スキンメッシュ 1 つ、描画 2 回）。
+ * - 角の丸い箱を関節ごとのボーンに 100% で割り当てた「剛体スキン」
+ * - 関節：腰・胸・頭・肩・肘・股・膝・足首（左右）
+ * - 服は頂点カラー（初期服：黒いシャツ + 青いズボン）。色はあとから塗り替えられる
+ * - 顔は頭の前面に貼った板に画像を表示するだけ
+ * - 身長 約 1.79m
+ * 動き（歩く・走る・ジャンプ・着地・泳ぐ・待機）は関節角度を手続き的に作って重ね合わせる。
  */
 
 export interface Outfit {
@@ -30,41 +32,22 @@ export const DEFAULT_OUTFIT: Outfit = {
 /** 寸法（メートル） */
 export const BODY = {
   hipY: 0.86,
-  legW: 0.15, legD: 0.17, legL: 0.78,
-  shoeH: 0.09, shoeD: 0.25,
-  pelvisH: 0.17,
-  torsoW: 0.4, torsoH: 0.52, torsoD: 0.21,
+  thigh: 0.42, // 股 → 膝
+  shin: 0.35, // 膝 → 足首
+  ankle: 0.09, // 足首の高さ
+  hipX: 0.095,
+  waist: 0.1, // 腰 → 胸の付け根
+  torsoH: 0.52,
   shoulderX: 0.255,
-  sleeveL: 0.4, armW: 0.11,
-  handL: 0.26,
-  neckH: 0.06,
-  headW: 0.25, headH: 0.27, headD: 0.25,
+  upperArm: 0.3,
+  headH: 0.27,
   height: 1.79,
 };
 
-type Part = { geo: THREE.BufferGeometry; color: number };
+type Slot = 'skin' | 'shirt' | 'sleeves' | 'pants' | 'shoes' | 'belt' | 'face';
+const SLOTS: Slot[] = ['skin', 'shirt', 'sleeves', 'pants', 'shoes', 'belt', 'face'];
 
-function rbox(w: number, h: number, d: number, r: number, x: number, y: number, z: number, color: number): Part {
-  const g = new RoundedBoxGeometry(w, h, d, 2, r);
-  g.translate(x, y, z);
-  return { geo: g, color };
-}
-
-function merge(parts: Part[]): THREE.BufferGeometry {
-  const c = new THREE.Color();
-  const geos = parts.map(({ geo, color }) => {
-    const g = geo.index ? geo : geo;
-    const n = g.getAttribute('position').count;
-    const col = new Float32Array(n * 3);
-    c.setHex(color);
-    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    return g;
-  });
-  const m = mergeGeometries(geos, false)!;
-  geos.forEach((g) => g.dispose());
-  return m;
-}
+enum B { root, hips, chest, head, shL, elL, shR, elR, hipL, knL, anL, hipR, knR, anR }
 
 /** 既定の顔（オリジナルの簡単な顔）。seed で目と口を少し変える */
 export function drawFace(seed = 0): HTMLCanvasElement {
@@ -72,11 +55,9 @@ export function drawFace(seed = 0): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d')!;
-  const r = (k: number) => (Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1;
-  const rr = (k: number) => Math.abs(r(k));
+  const rr = (k: number) => Math.abs((Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453) % 1);
   const eyeY = 112 + rr(1) * 10;
   const eyeDX = 46 + rr(2) * 8;
-  // 眉
   g.strokeStyle = '#3a2a20';
   g.lineCap = 'round';
   g.lineWidth = 9;
@@ -86,7 +67,6 @@ export function drawFace(seed = 0): HTMLCanvasElement {
     g.quadraticCurveTo(S / 2 + s * eyeDX, eyeY - 46, S / 2 + s * (eyeDX + 22), eyeY - 36);
     g.stroke();
   }
-  // 目（黒い楕円 + ハイライト）
   for (const s of [-1, 1]) {
     g.fillStyle = '#1d1a1c';
     g.beginPath();
@@ -97,14 +77,12 @@ export function drawFace(seed = 0): HTMLCanvasElement {
     g.ellipse(S / 2 + s * eyeDX + 4, eyeY - 7, 4.5, 6, 0, 0, Math.PI * 2);
     g.fill();
   }
-  // ほお
   g.fillStyle = 'rgba(235,120,110,0.28)';
   for (const s of [-1, 1]) {
     g.beginPath();
     g.ellipse(S / 2 + s * (eyeDX + 14), eyeY + 40, 18, 10, 0, 0, Math.PI * 2);
     g.fill();
   }
-  // 口
   g.strokeStyle = '#3a2220';
   g.lineWidth = 8;
   const mood = seed === 0 ? 0.3 : rr(4);
@@ -120,92 +98,315 @@ export function drawFace(seed = 0): HTMLCanvasElement {
   return c;
 }
 
+// ---------------------------------------------------------------- 体の形
+
+interface PartDef { bone: B; slot: Slot; w: number; h: number; d: number; r: number; x: number; y: number; z: number; }
+
+function partList(): PartDef[] {
+  const P: PartDef[] = [];
+  const add = (bone: B, slot: Slot, w: number, h: number, d: number, r: number, x: number, y: number, z = 0) => P.push({ bone, slot, w, h, d, r, x, y, z });
+  // 腰（ズボン上部 + ベルト）
+  add(B.hips, 'pants', 0.37, 0.19, 0.2, 0.03, 0, 0.885);
+  add(B.hips, 'belt', 0.38, 0.045, 0.212, 0.015, 0, 0.965);
+  // 胴（シャツ）と首
+  add(B.chest, 'shirt', 0.4, BODY.torsoH, 0.21, 0.04, 0, 0.96 + BODY.torsoH / 2);
+  add(B.chest, 'skin', 0.1, 0.1, 0.1, 0.02, 0, 1.5);
+  // 頭
+  add(B.head, 'skin', 0.25, BODY.headH, 0.25, 0.045, 0, 1.52 + BODY.headH / 2);
+  for (const s of [1, -1]) {
+    const x = s * BODY.shoulderX;
+    const sh = s > 0 ? B.shL : B.shR, el = s > 0 ? B.elL : B.elR;
+    // 上腕（袖）、前腕（袖口 + 手）
+    add(sh, 'sleeves', 0.11, 0.33, 0.12, 0.03, x, 1.43 - 0.14);
+    add(el, 'sleeves', 0.105, 0.13, 0.115, 0.03, x, 1.085);
+    add(el, 'skin', 0.095, 0.25, 0.105, 0.03, x, 0.905);
+    // 脚：腿・すね・靴
+    const lx = s * BODY.hipX;
+    const hp = s > 0 ? B.hipL : B.hipR, kn = s > 0 ? B.knL : B.knR, an = s > 0 ? B.anL : B.anR;
+    add(hp, 'pants', 0.155, 0.47, 0.17, 0.03, lx, 0.655);
+    add(kn, 'pants', 0.145, 0.4, 0.16, 0.03, lx, 0.27);
+    add(an, 'shoes', 0.162, 0.095, 0.255, 0.03, lx, 0.0475, 0.035);
+  }
+  return P;
+}
+
+/** ボーンの位置（親からの相対） */
+function boneOffsets(): [B, B | null, number, number, number][] {
+  return [
+    [B.root, null, 0, 0, 0],
+    [B.hips, B.root, 0, BODY.hipY, 0],
+    [B.chest, B.hips, 0, BODY.waist, 0],
+    [B.head, B.chest, 0, 1.52 - 0.96, 0],
+    [B.shL, B.chest, BODY.shoulderX, 1.43 - 0.96, 0],
+    [B.elL, B.shL, 0, -BODY.upperArm, 0],
+    [B.shR, B.chest, -BODY.shoulderX, 1.43 - 0.96, 0],
+    [B.elR, B.shR, 0, -BODY.upperArm, 0],
+    [B.hipL, B.hips, BODY.hipX, 0, 0],
+    [B.knL, B.hipL, 0, -BODY.thigh, 0],
+    [B.anL, B.knL, 0, -BODY.shin, 0],
+    [B.hipR, B.hips, -BODY.hipX, 0, 0],
+    [B.knR, B.hipR, 0, -BODY.thigh, 0],
+    [B.anR, B.knR, 0, -BODY.shin, 0],
+  ];
+}
+
+// ---------------------------------------------------------------- 姿勢（関節角度）
+
+/** 角度はすべて「前へ = 正」。肩 out は外へ開く角度 */
+interface Pose {
+  hipsH: number; hipsP: number; hipsY: number; hipsR: number; hipsS: number;
+  chestP: number; chestY: number; chestR: number;
+  headP: number; headY: number;
+  shL: number; shLo: number; elL: number;
+  shR: number; shRo: number; elR: number;
+  thL: number; knL: number; anL: number; thLo: number;
+  thR: number; knR: number; anR: number; thRo: number;
+}
+const KEYS = ['hipsH', 'hipsP', 'hipsY', 'hipsR', 'hipsS', 'chestP', 'chestY', 'chestR', 'headP', 'headY',
+  'shL', 'shLo', 'elL', 'shR', 'shRo', 'elR', 'thL', 'knL', 'anL', 'thLo', 'thR', 'knR', 'anR', 'thRo'] as const;
+
+function zero(): Pose {
+  const p = {} as Pose;
+  for (const k of KEYS) p[k] = 0;
+  return p;
+}
+function mix(a: Pose, b: Pose, t: number, out = zero()): Pose {
+  for (const k of KEYS) out[k] = a[k] + (b[k] - a[k]) * t;
+  return out;
+}
+const TAU = Math.PI * 2;
+const pos = (v: number) => (v > 0 ? v : 0);
+const smooth = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** 待機：呼吸と重心の小さな移動 */
+function idlePose(t: number): Pose {
+  const p = zero();
+  const br = Math.sin(t * 1.9);
+  p.chestP = -0.015 + br * 0.012;
+  p.headP = 0.02 + Math.sin(t * 0.7) * 0.02;
+  p.headY = Math.sin(t * 0.37) * 0.12;
+  p.hipsS = Math.sin(t * 0.45) * 0.012;
+  p.hipsR = Math.sin(t * 0.45) * 0.025;
+  p.shL = 0.02 + br * 0.015; p.shR = 0.02 - br * 0.015;
+  p.shLo = 0.07; p.shRo = 0.07;
+  p.elL = 0.12; p.elR = 0.12;
+  p.knL = 0.05; p.knR = 0.08;
+  p.thL = 0.02; p.thR = 0.04;
+  p.anL = p.knL - p.thL; p.anR = p.knR - p.thR;
+  return p;
+}
+
+/** 片脚の歩行（c = 位相の角度。sin c > 0 で前、cos c > 0 で振り出し中） */
+function walkLeg(c: number) {
+  const th = 0.44 * Math.sin(c);
+  const kn = 0.06 + 1.0 * pos(Math.cos(c - 0.35)) ** 1.8 + 0.12 * pos(Math.sin(c - 2.0));
+  const an = (kn - th) - 0.32 * pos(-Math.sin(c + 0.4)) ** 3 + 0.1 * pos(Math.cos(c));
+  return { th, kn, an };
+}
+function runLeg(c: number) {
+  const th = 0.22 + 0.78 * Math.sin(c);
+  const kn = 0.3 + 1.55 * pos(Math.cos(c + 0.25)) ** 1.3;
+  const an = (kn - th) * 0.85 - 0.3 * pos(-Math.sin(c + 0.3)) ** 2;
+  return { th, kn, an };
+}
+
+function walkPose(phase: number): Pose {
+  const p = zero();
+  const cL = phase * TAU, cR = cL + Math.PI;
+  const L = walkLeg(cL), R = walkLeg(cR);
+  p.thL = L.th; p.knL = L.kn; p.anL = L.an;
+  p.thR = R.th; p.knR = R.kn; p.anR = R.an;
+  // 腕は反対の脚と一緒に振る
+  p.shL = 0.32 * Math.sin(cR); p.shR = 0.32 * Math.sin(cL);
+  p.elL = 0.22 + 0.2 * pos(Math.sin(cR)); p.elR = 0.22 + 0.2 * pos(Math.sin(cL));
+  p.shLo = 0.08; p.shRo = 0.08;
+  // 骨盤の回旋と胸の逆回旋、重心の左右移動
+  p.hipsY = 0.1 * Math.sin(cL);
+  p.chestY = -0.16 * Math.sin(cL);
+  p.hipsR = 0.035 * Math.sin(cL - Math.PI / 2);
+  p.hipsS = 0.018 * Math.sin(cL - Math.PI / 2);
+  p.chestP = 0.04;
+  p.headP = -0.03;
+  p.headY = 0.06 * Math.sin(cL);
+  return p;
+}
+
+function runPose(phase: number): Pose {
+  const p = zero();
+  const cL = phase * TAU, cR = cL + Math.PI;
+  const L = runLeg(cL), R = runLeg(cR);
+  p.thL = L.th; p.knL = L.kn; p.anL = L.an;
+  p.thR = R.th; p.knR = R.kn; p.anR = R.an;
+  p.shL = -0.05 + 0.75 * Math.sin(cR); p.shR = -0.05 + 0.75 * Math.sin(cL);
+  p.elL = 1.45 + 0.25 * Math.sin(cR); p.elR = 1.45 + 0.25 * Math.sin(cL);
+  p.shLo = 0.12; p.shRo = 0.12;
+  p.hipsY = 0.14 * Math.sin(cL);
+  p.chestY = -0.24 * Math.sin(cL);
+  p.hipsR = 0.04 * Math.sin(cL - Math.PI / 2);
+  p.chestP = 0.2;
+  p.hipsP = 0.06;
+  p.headP = -0.2;
+  // 空中に浮く局面（両足が地面を離れる）
+  p.hipsH = 0.055 * pos(Math.sin(2 * cL + 0.6));
+  return p;
+}
+
+/** 空中：上昇中は脚をたたみ腕を上げる、下降中は脚を伸ばして着地に備える */
+function airPose(vy: number, lead: number, running: number): Pose {
+  const rise = zero(), fall = zero();
+  const f = lead > 0 ? 1 : -1;
+  // 上昇
+  const front = { th: 0.85 + 0.25 * running, kn: 1.2 - 0.5 * running };
+  const back = { th: -0.15 - 0.55 * running, kn: 0.55 + 0.6 * running };
+  const a = f > 0 ? front : back, b = f > 0 ? back : front;
+  rise.thL = a.th; rise.knL = a.kn; rise.anL = 0.15;
+  rise.thR = b.th; rise.knR = b.kn; rise.anR = -0.25;
+  rise.shL = 0.5 * -f + 0.3; rise.shR = 0.5 * f + 0.3;
+  rise.shLo = 0.35; rise.shRo = 0.35;
+  rise.elL = 0.6; rise.elR = 0.6;
+  rise.chestP = 0.05 + 0.1 * running;
+  rise.headP = -0.1;
+  // 下降
+  fall.thL = 0.35; fall.knL = 0.55; fall.anL = 0.1;
+  fall.thR = 0.2; fall.knR = 0.45; fall.anR = 0.05;
+  fall.shL = 0.25; fall.shR = 0.25;
+  fall.shLo = 0.75; fall.shRo = 0.75;
+  fall.elL = 0.35; fall.elR = 0.35;
+  fall.chestP = 0.08;
+  fall.headP = 0.08;
+  return mix(rise, fall, smooth(2.5, -4, vy));
+}
+
+/** 泳ぎ（クロール） */
+function swimPose(phase: number): Pose {
+  const p = zero();
+  const c = phase * TAU;
+  p.hipsP = 1.3;
+  p.chestP = 0.52;
+  p.headP = -0.75;
+  p.chestY = 0.25 * Math.sin(c);
+  // 肩を一周させる
+  p.shL = (c % TAU) + Math.PI * 0.5;
+  p.shR = ((c + Math.PI) % TAU) + Math.PI * 0.5;
+  p.shLo = 0.2; p.shRo = 0.2;
+  p.elL = 0.4; p.elR = 0.4;
+  p.thL = 0.25 * Math.sin(c * 2); p.thR = -p.thL;
+  p.knL = 0.25 + 0.2 * pos(Math.sin(c * 2)); p.knR = 0.25 + 0.2 * pos(-Math.sin(c * 2));
+  p.anL = -0.6; p.anR = -0.6;
+  return p;
+}
+
+export interface MotionInput {
+  /** 水平速度 (m/s) */
+  speed: number;
+  /** 上下速度 (m/s) */
+  vy: number;
+  grounded: boolean;
+  swimming: boolean;
+  /** 向きの変化 (rad/s)。走って曲がるとき体を内側へ傾ける */
+  turnRate?: number;
+}
+
+// ---------------------------------------------------------------- キャラ本体
+
 export class Character {
   root = new THREE.Group();
-  body = new THREE.Group();
-  torso = new THREE.Group();
-  head = new THREE.Group();
-  armL = new THREE.Group();
-  armR = new THREE.Group();
-  legL = new THREE.Group();
-  legR = new THREE.Group();
-  private mat: THREE.MeshStandardMaterial;
-  private faceMat: THREE.MeshStandardMaterial;
-  private faceMesh: THREE.Mesh;
-  private meshes: THREE.Mesh[] = [];
+  mesh: THREE.SkinnedMesh;
+  bones: THREE.Bone[] = [];
   outfit: Outfit;
+  private faceMat: THREE.MeshStandardMaterial;
+  private slotIndex: Uint8Array;
 
-  // アニメーション状態
-  private phase = 0;
+  // 動きの状態
   private t = Math.random() * 10;
-  private s = { legL: 0, legR: 0, armL: 0, armR: 0, armZ: 0.06, lean: 0, bob: 0, swim: 0, air: 0 };
+  private phase = 0;
+  private w = { move: 0, run: 0, air: 0, swim: 0, land: 0 };
+  private landT = 1;
+  private landAmp = 0;
+  private wasGrounded = true;
+  private lastVy = 0;
+  private lead = 1;
+  private pose = zero();
+  private headVisible = true;
 
   constructor(outfit: Outfit = DEFAULT_OUTFIT, face: HTMLCanvasElement | HTMLImageElement = drawFace()) {
     this.outfit = { ...outfit };
-    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0 });
+    // ボーン
+    const offs = boneOffsets();
+    const bones: THREE.Bone[] = [];
+    for (const [id, parent, x, y, z] of offs) {
+      const b = new THREE.Bone();
+      b.name = B[id];
+      b.position.set(x, y, z);
+      bones[id] = b;
+      if (parent !== null) bones[parent].add(b);
+    }
+    this.bones = bones;
+    // 体のジオメトリ（各パーツを 1 本のボーンに 100% 割り当て）
+    const parts = partList();
+    const geos: THREE.BufferGeometry[] = [];
+    const slots: number[] = [];
+    for (const pd of parts) {
+      const g = new RoundedBoxGeometry(pd.w, pd.h, pd.d, 2, pd.r);
+      g.translate(pd.x, pd.y, pd.z);
+      const n = g.getAttribute('position').count;
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4).map((_, i) => (i % 4 === 0 ? pd.bone : 0)), 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3));
+      for (let i = 0; i < n; i++) slots.push(SLOTS.indexOf(pd.slot));
+      geos.push(g);
+    }
+    const body = mergeGeometries(geos, false)!;
+    geos.forEach((g) => g.dispose());
+    // 顔の板（頭のボーン）
+    let fg: THREE.BufferGeometry = new THREE.PlaneGeometry(0.23, 0.248);
+    fg.translate(0, 1.52 + BODY.headH * 0.47, 0.1265);
+    // 体（角丸の箱）はインデックスなしなので合わせる
+    if (body.index === null) fg = fg.toNonIndexed();
+    const fn = fg.getAttribute('position').count;
+    fg.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(fn * 4).map((_, i) => (i % 4 === 0 ? B.head : 0)), 4));
+    fg.setAttribute('skinWeight', new THREE.Float32BufferAttribute(new Float32Array(fn * 4).map((_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+    fg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(fn * 3).fill(1), 3));
+    for (let i = 0; i < fn; i++) slots.push(SLOTS.indexOf('face'));
+    const geo = mergeGeometries([body, fg], true)!;
+    body.dispose(); fg.dispose();
+    this.slotIndex = new Uint8Array(slots);
+
+    const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
     const tex = new THREE.CanvasTexture(face as HTMLCanvasElement);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     this.faceMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
-    this.faceMesh = new THREE.Mesh(new THREE.PlaneGeometry(BODY.headW * 0.92, BODY.headH * 0.92), this.faceMat);
-    this.root.add(this.body);
-    this.rebuild();
+    this.mesh = new THREE.SkinnedMesh(geo, [bodyMat, this.faceMat]);
+    this.mesh.castShadow = true;
+    this.mesh.receiveShadow = true;
+    this.mesh.add(bones[B.root]);
+    this.mesh.bind(new THREE.Skeleton(bones));
+    this.mesh.frustumCulled = false;
+    this.root.add(this.mesh);
+    this.applyColors();
   }
 
-  private rebuild() {
-    for (const m of this.meshes) { m.geometry.dispose(); m.removeFromParent(); }
-    this.meshes = [];
+  private applyColors() {
+    const col = this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
     const o = this.outfit;
-    const B = BODY;
-    const add = (parent: THREE.Object3D, parts: Part[]) => {
-      const m = new THREE.Mesh(merge(parts), this.mat);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      parent.add(m);
-      this.meshes.push(m);
+    const map: Record<Slot, number> = {
+      skin: o.skin, shirt: o.shirt, sleeves: o.sleeves ?? o.shirt, pants: o.pants, shoes: o.shoes, belt: o.belt ?? o.pants, face: 0xffffff,
     };
-    // 腰（ズボン上部 + ベルト）
-    this.body.position.set(0, 0, 0);
-    add(this.body, [
-      rbox(B.torsoW * 0.92, B.pelvisH, B.torsoD * 0.96, 0.03, 0, B.hipY + 0.02, 0, o.pants),
-      rbox(B.torsoW * 0.94, 0.045, B.torsoD + 0.006, 0.015, 0, B.hipY + 0.1, 0, o.belt ?? o.pants),
-    ]);
-    // 胴（シャツ + 首）
-    this.torso.position.set(0, B.hipY + 0.1, 0);
-    this.body.add(this.torso);
-    add(this.torso, [
-      rbox(B.torsoW, B.torsoH, B.torsoD, 0.04, 0, B.torsoH / 2, 0, o.shirt),
-      rbox(0.1, B.neckH + 0.04, 0.1, 0.02, 0, B.torsoH + B.neckH / 2, 0, o.skin),
-    ]);
-    // 頭（顔の板は前面に貼るだけ）
-    this.head.position.set(0, B.torsoH + B.neckH, 0);
-    this.torso.add(this.head);
-    add(this.head, [rbox(B.headW, B.headH, B.headD, 0.045, 0, B.headH / 2, 0, o.skin)]);
-    this.faceMesh.position.set(0, B.headH * 0.47, B.headD / 2 + 0.002);
-    this.head.add(this.faceMesh);
-    // 腕（袖 + 手）
-    for (const [arm, s] of [[this.armL, 1], [this.armR, -1]] as const) {
-      arm.position.set(s * B.shoulderX, B.torsoH - 0.05, 0);
-      this.torso.add(arm);
-      add(arm, [
-        rbox(B.armW, B.sleeveL, B.armW + 0.01, 0.03, 0, -B.sleeveL / 2 + 0.02, 0, o.sleeves ?? o.shirt),
-        rbox(B.armW - 0.015, B.handL, B.armW - 0.005, 0.03, 0, -B.sleeveL - B.handL / 2 + 0.02, 0, o.skin),
-      ]);
+    const c = new THREE.Color();
+    for (let i = 0; i < this.slotIndex.length; i++) {
+      c.setHex(map[SLOTS[this.slotIndex[i]]]);
+      col.setXYZ(i, c.r, c.g, c.b);
     }
-    // 脚（ズボン + 靴）
-    for (const [leg, s] of [[this.legL, 1], [this.legR, -1]] as const) {
-      leg.position.set(s * 0.095, B.hipY, 0);
-      this.body.add(leg);
-      add(leg, [
-        rbox(B.legW, B.legL, B.legD, 0.03, 0, -B.legL / 2, 0, o.pants),
-        rbox(B.legW + 0.012, B.shoeH, B.shoeD, 0.03, 0, -B.legL - B.shoeH / 2 + 0.005, 0.035, o.shoes),
-      ]);
-    }
+    col.needsUpdate = true;
   }
 
   setOutfit(o: Partial<Outfit>) {
     this.outfit = { ...this.outfit, ...o };
-    this.rebuild();
+    this.applyColors();
   }
 
   /** 顔の絵を差し替える（画像 URL / 画像 / Canvas） */
@@ -227,61 +428,92 @@ export class Character {
     } else apply(src);
   }
 
-  /** 一人称視点のときは頭を隠す */
+  /** 一人称視点のときは頭を隠す（頭のボーンを縮める） */
   setHeadVisible(v: boolean) {
-    this.head.visible = v;
+    this.headVisible = v;
   }
 
-  /**
-   * 見た目のアニメーション。
-   * speed: 水平速度 (m/s), grounded: 接地, swimming: 泳ぎ中
-   */
-  animate(dt: number, speed: number, grounded: boolean, swimming: boolean) {
-    this.t += dt;
-    const k = 1 - Math.exp(-dt * 12);
-    const s = this.s;
-    const run = Math.min(1, speed / 6.5);
-    const moving = speed > 0.15;
-    // 歩幅に合わせて位相を進める
-    this.phase += dt * (speed / 0.72) * Math.PI * 0.5 + (swimming ? dt * 3.2 : 0);
-    const sw = Math.sin(this.phase);
-    let legL = 0, legR = 0, armL = 0, armR = 0, armZ = 0.06, lean = 0, bob = 0;
-    if (swimming) {
-      armL = this.phase % (Math.PI * 2) - Math.PI;
-      armR = ((this.phase + Math.PI) % (Math.PI * 2)) - Math.PI;
-      legL = Math.sin(this.phase * 2.2) * 0.35;
-      legR = -legL;
-      armZ = 0.25;
-    } else if (!grounded) {
-      legL = 0.45; legR = -0.25; armL = -0.55; armR = -0.35; armZ = 0.45;
-      lean = 0.06;
-    } else if (moving) {
-      const amp = 0.35 + run * 0.55;
-      legL = sw * amp; legR = -sw * amp;
-      armL = -sw * amp * 0.85; armR = sw * amp * 0.85;
-      armZ = 0.07 + run * 0.05;
-      lean = 0.04 + run * 0.14;
-      bob = Math.abs(Math.cos(this.phase)) * (0.025 + run * 0.035);
-    } else {
-      // 待機：呼吸と小さな揺れ
-      armZ = 0.07 + Math.sin(this.t * 1.6) * 0.015;
-      armL = Math.sin(this.t * 0.9) * 0.03;
-      armR = -armL;
-    }
-    s.legL += (legL - s.legL) * k; s.legR += (legR - s.legR) * k;
-    if (swimming) { s.armL = armL; s.armR = armR; } else { s.armL += (armL - s.armL) * k; s.armR += (armR - s.armR) * k; }
-    s.armZ += (armZ - s.armZ) * k; s.lean += (lean - s.lean) * k; s.bob += (bob - s.bob) * k;
-    s.swim += ((swimming ? 1 : 0) - s.swim) * k;
+  /** 現在の歩行位相（0..1）。足音などに使える */
+  get stridePhase() { return this.phase % 1; }
 
-    this.legL.rotation.x = s.legL;
-    this.legR.rotation.x = s.legR;
-    this.armL.rotation.set(s.armL, 0, s.armZ);
-    this.armR.rotation.set(s.armR, 0, -s.armZ);
-    this.torso.rotation.x = s.lean;
-    this.torso.scale.y = 1 + Math.sin(this.t * 2.2) * 0.006;
-    this.head.rotation.x = -s.lean * 0.6;
-    // 泳ぎ：体を前に倒す
-    this.body.rotation.x = s.swim * 1.25;
-    this.body.position.y = s.bob + s.swim * 0.55;
+  animate(dt: number, m: MotionInput) {
+    this.t += dt;
+    const w = this.w;
+    const k = (rate: number) => 1 - Math.exp(-dt * rate);
+    const airborne = !m.grounded && !m.swimming;
+
+    // 着地の検出
+    if (m.grounded && !this.wasGrounded && !m.swimming) {
+      this.landAmp = Math.min(1, Math.max(0.25, -this.lastVy / 9));
+      this.landT = 0;
+    }
+    // 踏み切りの瞬間：どちらの脚が前か覚えておく
+    if (!m.grounded && this.wasGrounded && m.vy > 0) this.lead = Math.sin(this.phase * TAU) > 0 ? 1 : -1;
+    this.wasGrounded = m.grounded || m.swimming;
+    if (airborne) this.lastVy = m.vy;
+    this.landT = Math.min(1, this.landT + dt / 0.32);
+
+    // ブレンド率
+    const moveT = smooth(0.12, 0.9, m.speed);
+    const runT = smooth(2.6, 5.2, m.speed);
+    w.move += (moveT - w.move) * k(10);
+    w.run += (runT - w.run) * k(6);
+    w.air += ((airborne ? 1 : 0) - w.air) * k(airborne ? 14 : 22);
+    w.swim += ((m.swimming ? 1 : 0) - w.swim) * k(6);
+    const landCurve = this.landT < 1 ? Math.sin(this.landT * Math.PI) * (1 - this.landT * 0.35) : 0;
+    w.land = landCurve * this.landAmp;
+
+    // 歩幅に合わせて位相を進める（歩き 1.7m / 周期、走り 3.4m / 周期）
+    const cycle = 1.7 + 1.7 * w.run;
+    if (m.swimming) this.phase += dt * 0.75;
+    else if (!airborne) this.phase += (m.speed * dt) / cycle;
+
+    // 姿勢を合成：待機 → 歩き → 走り → 空中 → 着地 → 泳ぎ
+    const idle = idlePose(this.t);
+    let p = mix(idle, walkPose(this.phase), w.move);
+    if (w.run > 0.001) p = mix(p, runPose(this.phase), w.run * w.move);
+    if (w.air > 0.001) p = mix(p, airPose(m.vy, this.lead, w.run), w.air);
+    if (w.land > 0.001) {
+      const a = w.land;
+      p.thL += 0.55 * a; p.thR += 0.5 * a;
+      p.knL += 1.05 * a; p.knR += 1.0 * a;
+      p.anL = p.knL - p.thL; p.anR = p.knR - p.thR;
+      p.chestP += 0.3 * a; p.hipsP += 0.12 * a; p.headP -= 0.2 * a;
+      p.shL += 0.3 * a; p.shR += 0.3 * a; p.shLo += 0.2 * a; p.shRo += 0.2 * a;
+    }
+    if (w.swim > 0.001) p = mix(p, swimPose(this.phase), w.swim);
+    // 走って曲がると体を内側へ傾ける
+    p.hipsR += THREE.MathUtils.clamp(-(m.turnRate ?? 0) * 0.05 * w.run, -0.28, 0.28) * (1 - w.air);
+
+    // 接地中は、伸びている方の脚が地面に届くよう腰の高さを下げる（足が浮かない・めり込まない）
+    if (w.air < 0.99 && w.swim < 0.5) {
+      const ext = (th: number, kn: number) => BODY.thigh * Math.cos(th) + BODY.shin * Math.cos(th - kn) + BODY.ankle;
+      const reach = Math.max(ext(p.thL - p.hipsP, p.knL), ext(p.thR - p.hipsP, p.knR));
+      p.hipsH += (reach - BODY.hipY) * (1 - w.air);
+    }
+    // ほんの少しだけなめらかに追従させる（急な切替のガタつき防止）
+    this.pose = mix(this.pose, p, k(30));
+    this.apply(this.pose);
+  }
+
+  private apply(p: Pose) {
+    const b = this.bones;
+    b[B.hips].position.set(p.hipsS, BODY.hipY + p.hipsH, 0);
+    b[B.hips].rotation.set(p.hipsP, p.hipsY, p.hipsR, 'YXZ');
+    b[B.chest].rotation.set(p.chestP - p.hipsP * 0.4, p.chestY, -p.hipsR * 0.6, 'YXZ');
+    b[B.head].rotation.set(p.headP, p.headY - p.chestY * 0.4, 0, 'YXZ');
+    b[B.head].scale.setScalar(this.headVisible ? 1 : 0.0001);
+    // 腕：前へ = 負の X 回転。外へ開く = Z
+    b[B.shL].rotation.set(-p.shL, 0, p.shLo, 'XZY');
+    b[B.shR].rotation.set(-p.shR, 0, -p.shRo, 'XZY');
+    b[B.elL].rotation.set(-p.elL, 0, 0);
+    b[B.elR].rotation.set(-p.elR, 0, 0);
+    // 脚：腿は前へ = 負、膝は曲げる = 正、足首はつま先を上げる = 負
+    b[B.hipL].rotation.set(-p.thL, 0, p.thLo);
+    b[B.hipR].rotation.set(-p.thR, 0, -p.thRo);
+    b[B.knL].rotation.set(p.knL, 0, 0);
+    b[B.knR].rotation.set(p.knR, 0, 0);
+    b[B.anL].rotation.set(-p.anL, 0, 0);
+    b[B.anR].rotation.set(-p.anR, 0, 0);
   }
 }

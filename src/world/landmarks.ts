@@ -4,6 +4,7 @@ import { RNG } from '../core/noise';
 import { CHURCH, FORT, LIGHTHOUSE, PLAZA, TOWNHALL, WINDMILL, MOLE, QUAY_Y } from './layout';
 import { terrainHeight } from './terrain';
 import { buildHouse, windowUnit, type CityContext } from './house';
+import { cBox, cCircle, cRoof } from './colliders';
 
 /**
  * 街のランドマーク：大聖堂、市庁舎、広場の噴水、灯台、星形要塞、風車、防波堤の灯標。
@@ -265,18 +266,39 @@ export function buildChurch(ctx: CityContext) {
   cross(b, TX, BY + BH + 13.3, TZ, 1.0);
 
   b.pop();
-  // 当たり判定：基壇（乗れる）・身廊・翼廊・後陣・正面・鐘楼・階段
+  // 当たり判定（細密）：基壇・身廊と屋根・翼廊と屋根・後陣と半ドーム・交差部ドーム・正面二層・円柱・鐘楼・鐘室・階段
   const col = ctx.col;
-  const cxw = CHURCH.x, czw = CHURCH.z;
-  col.box(cxw, czw, W + 24, L + 6, 0, base - 2, base + 0.3);
-  col.box(cxw, czw, W + 1, L, 0, base, base + 30);
-  col.box(cxw, czw - 8, TW + 1, TL + 1, 0, base, base + 20);
-  col.circle(cxw, czw - L / 2, 7, base, base + 17);
-  col.box(cxw, czw + L / 2 + 0.9, FW + 1, 2.0, 0, base, base + FH + 12);
-  col.box(cxw + TX, czw + TZ, TWd + 1, TWd + 1, 0, base, base + BY + BH + 15);
+  col.tag = 'church';
+  const cxw = CHURCH.x, czw = CHURCH.z, Y = base;
+  col.box(cxw, czw, W + 24, L + 6, 0, Y - 2, Y + 0.3);
+  col.box(cxw, czw, W + 1, L, 0, Y, Y + H + 0.5);
+  col.roof('gable', cxw, czw, L + 0.4, W + 1.4, Math.PI / 2, Y + H + 0.4, Y + ridge + 0.2);
+  col.box(cxw, czw - 8, TW + 0.6, TL + 0.6, 0, Y, Y + TH + 0.5);
+  col.roof('gable', cxw, czw - 8, TW + 0.4, TL + 1.4, 0, Y + TH + 0.4, Y + TH + 0.5 + 0.55 * (TL / 2 + 0.6) + 0.2);
+  col.circle(cxw, czw - L / 2, 7.0, Y, Y + 13.2);
+  for (const [r, h] of [[6.2, 1.6], [5.0, 2.9], [3.2, 3.9]]) col.circle(cxw, czw - L / 2, r, Y + 13, Y + 13 + h);
+  col.circle(cxw, czw - 8, 5.9, Y + domeY, Y + domeY + 6.5);
+  for (const [r, h] of [[6.2, 2.4], [5.3, 4.6], [4.0, 6.4], [2.4, 7.4]]) col.circle(cxw, czw - 8, r, Y + domeY + 6.4, Y + domeY + 6.4 + h);
+  col.circle(cxw, czw - 8, 1.5, Y + domeY + 13.3, Y + domeY + 17.8);
+  // 正面（下層・上層・扉脇の円柱・小尖塔）
+  col.box(cxw, czw + FZ + 0.85, FW + 0.6, 1.7, 0, Y, Y + FH + 1.05);
+  col.box(cxw, czw + FZ + 0.6, UW + 2 * 3.4, 1.2, 0, Y + FH + 1, Y + FH + 1 + 3.4);
+  col.box(cxw, czw + FZ + 0.75, UW + 0.6, 1.5, 0, Y + FH + 1, Y + FH + 1 + UH + 0.6);
+  col.roof('gable', cxw, czw + FZ + 0.6, UW + 1.4, 1.6, 0, Y + FH + 1 + UH + 0.6, Y + FH + 1 + UH + 3.4);
+  for (const sx of [-1, 1]) {
+    col.circle(cxw + sx * (dw / 2 + 0.75), czw + FZ + 1.8, 0.42, Y, Y + dh + 0.4);
+    col.box(cxw + sx * (FW / 2 - 0.4), czw + FZ + 0.9, 1.2, 1.2, 0, Y + FH + 1, Y + FH + 1.8);
+  }
+  // 鐘楼：塔身 → 鐘室（四隅の柱と床、中に鐘）→ 八角の上部 → 玉ねぎ屋根
+  col.box(cxw + TX, czw + TZ, TWd + 0.5, TWd + 0.5, 0, Y, Y + BY + 0.4);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) col.box(cxw + TX + sx * (TWd / 2 - 0.45), czw + TZ + sz * (TWd / 2 - 0.45), 0.95, 0.95, 0, Y + BY, Y + BY + BH);
+  col.circle(cxw + TX, czw + TZ, 1.05, Y + BY + 2.25, Y + BY + 4.2);
+  col.box(cxw + TX, czw + TZ, TWd + 0.8, TWd + 0.8, 0, Y + BY + BH, Y + BY + BH + 0.6);
+  col.circle(cxw + TX, czw + TZ, 2.9, Y + BY + BH + 0.6, Y + BY + BH + 3.9);
+  for (const [r, h] of [[3.3, 1.4], [2.6, 3.0], [1.4, 4.6], [0.7, 6.6]]) col.circle(cxw + TX, czw + TZ, r, Y + BY + BH + 3.9, Y + BY + BH + 3.9 + h);
   for (let i = 0; i < steps; i++) {
     const top = 0.3 - (i * (0.3 - plazaY)) / steps;
-    col.box(cxw, czw + L / 2 + 3.2 + i * 0.4, 22, 0.42, 0, base + plazaY - 1, base + top);
+    col.box(cxw, czw + L / 2 + 3.2 + i * 0.4, 22, 0.42, 0, Y + plazaY - 1, Y + top);
   }
   return { base, bellTop: new THREE.Vector3(CHURCH.x + TX, base + BY + BH + 13, CHURCH.z + TZ) };
 }
@@ -307,8 +329,7 @@ function pediment(b: Batcher, x: number, y: number, z: number, w: number, h: num
 export function buildTownHall(ctx: CityContext, flags: FlagSpot[]) {
   const b = ctx.b;
   const base = terrainHeight(TOWNHALL.x, TOWNHALL.z) + 0.25;
-  ctx.col.box(TOWNHALL.x, TOWNHALL.z, 17, 31, TOWNHALL.ry, base - 2, base + 0.1);
-  ctx.col.box(TOWNHALL.x, TOWNHALL.z, 16.4, 30.4, TOWNHALL.ry, base - 1, base + 18);
+  ctx.col.tag = 'townhall';
   const rng = new RNG(1750);
   b.push(TOWNHALL.x, base, TOWNHALL.z, TOWNHALL.ry, [0.1, 0.4]);
   const W = 30, D = 16, G = 5.2, F = 4.3;
@@ -375,6 +396,25 @@ export function buildTownHall(ctx: CityContext, flags: FlagSpot[]) {
   }
   b.geom('copper', b.cached('cdome', () => new THREE.SphereGeometry(1.75, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2)), 0, top + 7.9, 0, { sy: 1.4 });
   b.cylinder('iron', 0, top + 12, 0, 0.06, 0.08, 6, 6);
+  // 当たり判定：基壇（乗れる）・奥のホール・アーケードの柱（通り抜けられる）・上階・バルコニー・屋根・クーポラ
+  cBox(0, -1.6, 0, W + 1, 1.7, D + 1);
+  cBox(0, 0, -1.8, W, G, D - 3.6);
+  const archX = (i: number) => -W / 2 + (W * (i + 0.5)) / 7;
+  for (let i = 0; i <= 7; i++) {
+    const xa = i === 0 ? -W / 2 : archX(i - 1) + 1.45;
+    const xb = i === 7 ? W / 2 : archX(i) - 1.45;
+    cBox((xa + xb) / 2, 0, D / 2 - 0.45, xb - xa, G, 0.9);
+  }
+  for (const sx of [-1, 1]) {
+    cBox(sx * (W / 2 - 0.45), 0, D / 2 - 3.25, 0.9, G, 0.7);
+    cBox(sx * (W / 2 - 0.45), 0, D / 2 - 0.35, 0.9, G, 0.7);
+  }
+  cBox(0, G, 0, W + 0.3, top - G + 0.6, D + 0.3);
+  cBox(0, G, D / 2 + 0.45, 9.6, top - G, 0.9);
+  cBox(0, G - 0.06, D / 2 + 1.6, 4.2, 0.22, 1.6);
+  cBox(0, G + 0.1, D / 2 + 2.35, 4.2, 1.05, 0.1);
+  cRoof('hip', 0, 0, W + 0.8, D + 0.8, top + 0.4, top + 4.5);
+  cCircle(0, top + 4.4, 0, 1.8, 6.5);
   b.pop();
   flags.push({ pos: new THREE.Vector3(TOWNHALL.x, base + top + 14.6, TOWNHALL.z), w: 3.2, h: 2.0, kind: 'town' });
 }
@@ -392,8 +432,7 @@ export function buildFountain(ctx: CityContext) {
   const b = ctx.b;
   const x = PLAZA.cx, z = PLAZA.cz;
   const base = terrainHeight(x, z);
-  ctx.col.circle(x, z, 5.2, base - 1, base + 0.85);
-  ctx.col.circle(x, z, 1.3, base, base + 7.5);
+  ctx.col.tag = 'fountain';
   b.push(x, base, z, Math.PI / 8);
   // 八角の水盤
   const rim = new THREE.Shape();
@@ -407,6 +446,18 @@ export function buildFountain(ctx: CityContext) {
   rim.holes.push(hole);
   const rg = b.cached('frim', () => new THREE.ExtrudeGeometry(rim, { depth: 0.85, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.06, bevelSegments: 1 }));
   b.geom('trim', rg, 0, 0, 0, { rx: -Math.PI / 2 });
+  // 当たり判定：八角の縁（8 本の石）・水盤の底・台座・上下の鉢・柱
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI * 2;
+    const r = 4.53;
+    cBox(Math.cos(a) * r, -0.5, -Math.sin(a) * r, 4.05, 1.42, 0.62, Math.atan2(Math.cos(a), -Math.sin(a)));
+  }
+  cCircle(0, -0.5, 0, 4.4, 0.75);
+  cCircle(0, 0, 0, 1.3, 2.0);
+  cCircle(0, 2.0, 0, 2.5, 0.92);
+  cCircle(0, 2.9, 0, 0.5, 1.9);
+  cCircle(0, 4.8, 0, 1.25, 0.6);
+  cCircle(0, 5.4, 0, 0.3, 2.1);
   b.cylinder('pool', 0, 0.62, 0, 4.65, 4.65, 0.05, 8);
   b.cylinder('ashlar', 0, 0.1, 0, 4.7, 4.7, 0.2, 8);
   // 中央の台座と鉢
@@ -483,8 +534,18 @@ export function buildLighthouse(ctx: CityContext) {
   b.box('iron', 0, gy + 7.4, 0, 0.05, 1.4, 0.05);
   b.box('iron', 0.3, gy + 7.8, 0, 0.8, 0.3, 0.02);
   b.pop();
+  ctx.col.tag = 'lighthouse';
   ctx.col.circle(x, z, 5.6, g - 2, g + 1.7);
-  ctx.col.circle(x, z, 3.7, g, g + gy + 7);
+  ctx.col.circle(x, z, 4.9, g + 1.7, g + 2.1);
+  ctx.col.circle(x, z, 3.7, g + 2, g + 2 + TH * 0.5);
+  ctx.col.circle(x, z, 3.15, g + 2 + TH * 0.5, g + gy);
+  ctx.col.circle(x, z, 3.9, g + gy - 0.05, g + gy + 0.42);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.col.box(x + Math.sin(a) * 3.75, z + Math.cos(a) * 3.75, 2.0, 0.12, a, g + gy + 0.42, g + gy + 1.55);
+  }
+  ctx.col.circle(x, z, 2.1, g + gy + 0.4, g + gy + 4.4);
+  ctx.col.circle(x, z, 1.4, g + gy + 4.4, g + gy + 6.4);
   // 灯台守の家
   buildHouse(ctx, { id: 9000, kind: 'house', x: x - 13, z: z - 6, ry: 0.4 + Math.PI, w: 9, d: 7, floors: 1, style: 'stone', roof: 'gable', roofMat: 'slate', shop: false, detached: true, seed: 42 });
   return new THREE.Vector3(x, g + gy + 2.8, z);
@@ -508,6 +569,7 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
   }
   const inner = outer.map((p) => p.clone().multiplyScalar((p.length() - 8) / p.length()));
   const col = ctx.col;
+  col.tag = 'fort';
   const W2 = (p: THREE.Vector2) => new THREE.Vector2(cx + p.x, cz + p.y);
   // 門の通路：門側の城壁（outer[14]→outer[0]）に幅 4.6m の切り欠きを入れる
   const P = outer[outer.length - 1], Q = outer[0];
@@ -613,7 +675,7 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
   col.ramp(cx + M.x + Math.sin(gateDir) * Lr / 2, cz + M.y + Math.cos(gateDir) * Lr / 2, 4.6, Lr, gateDir, y0, yE);
   for (const sx of [-1, 1]) {
     const ox = Math.cos(gateDir) * 2.2 * sx, oz = -Math.sin(gateDir) * 2.2 * sx;
-    col.box(cx + M.x + Math.sin(gateDir) * Lr / 2 + ox, cz + M.y + Math.cos(gateDir) * Lr / 2 + oz, 0.3, Lr, gateDir, -20, y0 + 1);
+    col.ramp(cx + M.x + Math.sin(gateDir) * Lr / 2 + ox, cz + M.y + Math.cos(gateDir) * Lr / 2 + oz, 0.3, Lr, gateDir, y0 + 0.9, yE + 0.9, 20);
   }
   // 中庭の敷石
   b.cylinder('flagstone', 0, y0 + 0.02, 0, 21, 21, 0.08, 20);
@@ -634,6 +696,7 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
   b.pop();
   b.box('door', 0, 1.2, 3.02, 1.4, 2.4, 0.06);
   b.pop();
+  col.tag = 'fort';
   col.box(b3x, b3z, 8.4, 6.8, gateDir - 2.2, y0, y0 + 6.2);
   col.circle(cx, cz, 0.25, y0, y0 + 18);
   // 旗竿
@@ -650,6 +713,7 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
 
 export function cannon(b: Batcher, x: number, y: number, z: number, ry: number) {
   b.push(x, y, z, ry);
+  cBox(0, 0, 0.1, 1.1, 1.0, 2.1);
   b.box('woodDark', -0.42, 0.42, 0, 0.16, 0.5, 1.8);
   b.box('woodDark', 0.42, 0.42, 0, 0.16, 0.5, 1.8);
   b.box('woodDark', 0, 0.3, 0, 0.7, 0.2, 1.6);
@@ -675,7 +739,13 @@ export function buildWindmill(ctx: CityContext, specs: ConstructorParameters<typ
   const b = ctx.b;
   const x = WINDMILL.x, z = WINDMILL.z;
   const g = terrainHeight(x, z);
-  ctx.col.circle(x, z, 4.6, g - 2, g + 15);
+  ctx.col.tag = 'windmill';
+  ctx.col.circle(x, z, 4.8, g - 2, g + 1.1);
+  ctx.col.circle(x, z, 4.0, g + 1.1, g + 6);
+  ctx.col.circle(x, z, 3.4, g + 6, g + 11.7);
+  ctx.col.circle(x, z, 3.4, g + 11.7, g + 13);
+  ctx.col.circle(x, z, 2.6, g + 13, g + 14.6);
+  ctx.col.circle(x, z, 1.4, g + 14.6, g + 15.5);
   const face = -0.75; // 町と海の方へ向ける
   b.push(x, g, z, face);
   b.cylinder('rubble', 0, 0.3, 0, 4.6, 4.8, 1.6, 16);

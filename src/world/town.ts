@@ -88,7 +88,8 @@ export function planTown(seed = 1789): TownPlan {
   for (const s of STREETS) occ.fillStreet(s, s.kind === 'road' ? 0.5 : 0.35);
   occ.fillRect(PLAZA.cx, PLAZA.cz, 0, PLAZA.w + 2, PLAZA.d + 2, 2);
   occ.fillRect(CHURCH.x, CHURCH.z, 0, 36, 56, 3);
-  occ.fillRect(TOWNHALL.x, TOWNHALL.z, 0, 20, 32, 3);
+  // 市庁舎と、広場側の前庭（アーケード前）
+  occ.fillRect(TOWNHALL.x - 5, TOWNHALL.z, 0, 30, 34, 3);
   occ.fillRect((HARBOR.x0 + HARBOR.x1) / 2, (30 + 60) / 2, 0, HARBOR.x1 - HARBOR.x0 + 30, 30, 2);
 
   const push = (p: Omit<HousePlan, 'id' | 'seed'>) => {

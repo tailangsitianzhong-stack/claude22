@@ -6,6 +6,7 @@ import { HARBOR, QUAY_Y, SHIPYARD } from './layout';
 import { terrainHeight } from './terrain';
 import { barrel, cart, crate, lampPost, sack, rock } from './props';
 import { cannon } from './landmarks';
+import { cBox, cCircle } from './colliders';
 
 /** 港：石の岸壁、木の桟橋、踏み車クレーン、荷物の山、造船所、浜の網干し */
 
@@ -39,6 +40,7 @@ export function buildHarbor(ctx: CityContext, lamps: THREE.Vector3[]) {
   for (let x = x0 + 4; x < x1 - 2; x += 9) {
     if (PIERS.some((p) => Math.abs(p.x - x) < 5)) continue;
     b.cylinder('iron', x, QUAY_Y + 0.55, zQuay - 0.9, 0.24, 0.3, 0.7, 10);
+    cCircle(x, QUAY_Y, zQuay - 0.9, 0.3, 0.95);
     b.geom('iron', b.cached('bcap', () => new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)), x, QUAY_Y + 0.9, zQuay - 0.9, {});
     b.geom('iron', b.cached('ringT', () => new THREE.TorusGeometry(0.22, 0.04, 6, 12)), x + 4.5, QUAY_Y - 0.6, zQuay + 0.22, {});
   }
@@ -71,7 +73,11 @@ export function buildHarbor(ctx: CityContext, lamps: THREE.Vector3[]) {
     // 端の係船杭と灯り
     for (const sx of [-1, 1]) {
       b.cylinder('woodDark', p.x + sx * (w / 2 - 0.25), deckY + 0.5, zQuay + p.len - 0.5, 0.26, 0.26, 1.2, 8);
-      for (let z = zQuay + 10; z < zQuay + p.len; z += 12) b.cylinder('woodDark', p.x + sx * (w / 2 - 0.3), deckY + 0.4, z, 0.2, 0.2, 0.8, 8);
+      cCircle(p.x + sx * (w / 2 - 0.25), deckY, zQuay + p.len - 0.5, 0.26, 1.15);
+      for (let z = zQuay + 10; z < zQuay + p.len; z += 12) {
+        b.cylinder('woodDark', p.x + sx * (w / 2 - 0.3), deckY + 0.4, z, 0.2, 0.2, 0.8, 8);
+        cCircle(p.x + sx * (w / 2 - 0.3), deckY, z, 0.2, 0.8);
+      }
     }
     lamps.push(lampPost(b, p.x + 2.2, zQuay + p.len - 1.5, deckY + 0.12));
     // 梯子
@@ -89,9 +95,10 @@ export function buildHarbor(ctx: CityContext, lamps: THREE.Vector3[]) {
 
   // ---- 踏み車クレーン ----
   for (const cx of [-98, 40]) {
+    col.tag = 'crane';
     treadwheelCrane(b, cx, zQuay - 4.5, rng);
-    col.box(cx + 0.6, zQuay - 4.5, 7.6, 6, 0, QUAY_Y - 1, QUAY_Y + 9);
   }
+  col.tag = 'harbor';
 
   // ---- 荷物の山・荷車・展示の大砲 ----
   for (let k = 0; k < 26; k++) {
@@ -139,6 +146,8 @@ function treadwheelCrane(b: Batcher, x: number, z: number, rng: RNG) {
   b.push(x, y, z, 0);
   // 小屋
   b.box('wood', 0, 3.2, 0, 6, 6.4, 5.5);
+  cBox(0, 0, 0, 6.4, 6.7, 5.9);
+  cBox(3.2, 0, 0, 1.6, 5.3, 5.0);
   b.box('woodDark', 0, 0.2, 0, 6.4, 0.4, 5.9);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('woodDark', sx * 2.95, 3.2, sz * 2.7, 0.3, 6.4, 0.3);
   b.box('woodDark', 0, 6.5, 0, 6.4, 0.3, 5.9);
@@ -209,6 +218,7 @@ function buildShipyard(b: Batcher, rng: RNG) {
   for (let l = 0; l < 4; l++) for (let i = 0; i < 6 - l; i++) {
     b.cylinder('wood', lx - 1.5 + i * 0.6 + l * 0.3, lg + 0.3 + l * 0.52, lz, 0.28, 0.28, 9, 8, { rx: Math.PI / 2, ry: 0.3, color: 0xc8a880 });
   }
+  cBox(lx, lg - 0.3, lz, 3.8, 2.5, 9.2, 0.3);
   for (let k = 0; k < 8; k++) {
     const px = x + 14 + rng.range(-3, 3), pz = z - 22 + rng.range(-6, 6);
     b.box('wood', px, terrainHeight(px, pz) + 0.15 + (k % 3) * 0.3, pz, 0.3, 0.3, 5, { ry: rng.range(-0.3, 0.3) });
@@ -217,6 +227,7 @@ function buildShipyard(b: Batcher, rng: RNG) {
   const kx = x + 10, kz = z - 30;
   const kg = terrainHeight(kx, kz);
   b.cylinder('iron', kx, kg + 0.6, kz, 0.9, 0.7, 1.2, 12);
+  cCircle(kx, kg - 0.3, kz, 1.35, 1.5);
   for (let i = 0; i < 6; i++) b.box('rubble', kx + Math.cos(i) * 1.1, kg + 0.2, kz + Math.sin(i) * 1.1, 0.5, 0.4, 0.5);
 }
 
@@ -226,7 +237,10 @@ function buildBeach(b: Batcher, rng: RNG) {
     const x = 128 + i * 12 + rng.range(-2, 2), z = 64 + rng.range(-2, 3);
     const g = terrainHeight(x, z);
     b.push(x, g, z, rng.range(-0.3, 0.3));
-    for (const sx of [-2.2, 2.2]) b.box('woodDark', sx, 1.0, 0, 0.12, 2.0, 0.12);
+    for (const sx of [-2.2, 2.2]) {
+      b.box('woodDark', sx, 1.0, 0, 0.12, 2.0, 0.12);
+      cCircle(sx, -0.3, 0, 0.1, 2.3);
+    }
     b.box('woodDark', 0, 1.95, 0, 4.6, 0.08, 0.08);
     b.quad('canvas', V(-2.1, 0.4, 0.02), V(2.1, 0.4, 0.02), V(2.1, 1.95, 0.02), V(-2.1, 1.95, 0.02), 0x6a6248);
     b.pop();

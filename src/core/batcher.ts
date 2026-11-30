@@ -159,6 +159,17 @@ export class Batcher {
     this.cell = s.cell;
   }
 
+  /** 現在のフレームのローカル座標 → ワールド座標 */
+  toWorld(x: number, y: number, z: number, out = new THREE.Vector3()): THREE.Vector3 {
+    return out.set(x, y, z).applyMatrix4(this.frame);
+  }
+
+  /** 現在のフレームの Y 軸回転（ワールド） */
+  frameYaw(): number {
+    const e = this.frame.elements;
+    return Math.atan2(e[8], e[10]);
+  }
+
   private bucket(key: string): Bucket {
     if (!this.specs[key]) throw new Error(`unknown material key: ${key}`);
     const k = `${key}|${this.cell}`;

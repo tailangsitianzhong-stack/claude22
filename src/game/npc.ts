@@ -50,7 +50,7 @@ export class Townsfolk {
           char, home: new THREE.Vector2(sp.x, sp.z), radius: sp.r,
           m: { pos, vel: new THREE.Vector3(), heading: rng.range(0, 6.28), grounded: true, swimming: false },
           target: new THREE.Vector2(pos.x, pos.z), wait: rng.range(0, 4), stuck: 0, lastPos: pos.clone(),
-          speed: rng.range(1.1, 1.6),
+          speed: rng.range(1.15, 1.55),
         };
         this.walkers.push(w);
         this.group.add(char.root);
@@ -95,7 +95,7 @@ export class Townsfolk {
       }
       w.char.root.position.copy(w.m.pos);
       w.char.root.rotation.y = w.m.heading;
-      w.char.animate(dt, hv, w.m.grounded, w.m.swimming);
+      w.char.animate(dt, { speed: hv, vy: w.m.vel.y, grounded: w.m.grounded, swimming: w.m.swimming });
     }
   }
 
