@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skillLight } from './lightutil';
 import { Skill, type SkillCtx } from './skill';
 import { makeMagmaMaterial, makeMagmaUniforms, type MagmaUniforms } from '../fx/magmaMaterial';
 import { terrainHeight } from '../../world/terrain';
@@ -146,7 +147,7 @@ export class MagmaBarrage extends Skill {
   private time = 0;
 
   init(ctx: SkillCtx) {
-    this.light = new THREE.PointLight(0xff6a20, 0, 14, 1.7);
+    this.light = skillLight(0xff6a20, 14, 1.7);
     ctx.scene.add(this.light);
     this.slugMat = makeMagmaMaterial(this.slugU);
   }

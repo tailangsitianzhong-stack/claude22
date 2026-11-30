@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { skillLight } from './lightutil';
 import { Skill, type SkillCtx } from './skill';
 import { makeMagmaMaterial, makeMagmaUniforms } from '../fx/magmaMaterial';
 import { terrainHeight } from '../../world/terrain';
@@ -170,7 +171,7 @@ export class MagmaMeteor extends Skill {
   init(ctx: SkillCtx) {
     this.geo = buildFist();
     this.mat = makeMagmaMaterial(this.u);
-    this.light = new THREE.PointLight(0xff6a20, 0, 18, 1.7);
+    this.light = skillLight(0xff6a20, 18, 1.7);
     ctx.scene.add(this.light);
   }
 

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { CollisionWorld } from '../collision';
 import { NOISE_GLSL } from './magmaMaterial';
+import { quality } from '../../quality';
+
+/** 画質に応じた数の間引き（1 未満なら確率で出さない）。n 個の粒を出すとき、実際に出す数を返す */
+const thin = (n: number) => { const k = n * quality.fx; const f = Math.floor(k); return f + (Math.random() < k - f ? 1 : 0); };
+const keep = () => quality.fx >= 1 || Math.random() < quality.fx;
 
 /**
  * 演出用のエフェクト（すべて使い回しのプール）：
@@ -221,8 +226,8 @@ class Decal {
 
 export class FX {
   group = new THREE.Group();
-  embers = new PointPool({ cap: 4000, additive: true, kind: 'ember' });
-  smoke = new PointPool({ cap: 900, additive: false, kind: 'smoke' });
+  embers = new PointPool({ cap: Math.round(4000 * Math.max(0.4, quality.fx)), additive: true, kind: 'ember' });
+  smoke = new PointPool({ cap: Math.round(900 * Math.max(0.4, quality.fx)), additive: false, kind: 'smoke' });
   drops: DropPool;
   private decals: Decal[] = [];
   private rings: { mesh: THREE.Mesh; t: number; life: number; size: number; alive: boolean }[] = [];
@@ -231,9 +236,9 @@ export class FX {
   private time = 0;
 
   constructor(col: CollisionWorld) {
-    this.drops = new DropPool(500, col);
+    this.drops = new DropPool(Math.round(500 * Math.max(0.4, quality.fx)), col);
     this.group.add(this.embers.points, this.smoke.points, this.drops.mesh);
-    for (let i = 0; i < 70; i++) { const d = new Decal(); this.decals.push(d); this.group.add(d.mesh); }
+    for (let i = 0, n = Math.round(70 * Math.max(0.5, quality.fx)); i < n; i++) { const d = new Decal(); this.decals.push(d); this.group.add(d.mesh); }
     for (let i = 0; i < 10; i++) {
       const m = new THREE.Mesh(
         new THREE.RingGeometry(0.85, 1, 48),
@@ -267,7 +272,7 @@ export class FX {
 
   /** 火の粉をまき散らす */
   burst(p: THREE.Vector3, n: number, speed: number, up = 1, size = 0.09) {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0, m = thin(n); i < m; i++) {
       const v = new THREE.Vector3(rand(-1, 1), rand(0.2, 1) * up, rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.4, 1.2));
       this.embers.spawn(p, v, rand(0.5, 1.4), size * rand(0.6, 1.6), { grav: 3, drag: 1.2, temp: rand(0.7, 1) });
     }
@@ -275,22 +280,25 @@ export class FX {
 
   /** 火の粉を 1 粒（軌跡用） */
   ember(p: THREE.Vector3, v: THREE.Vector3, life = 0.6, size = 0.1) {
+    if (!keep()) return;
     this.embers.spawn(p, v, life, size, { grav: -1.2, drag: 1.5, temp: rand(0.7, 1) });
   }
 
   smokePuff(p: THREE.Vector3, v: THREE.Vector3, size = 0.8, life = 2.2, dark = 0.2) {
+    if (!keep()) return;
     const g = dark + rand(-0.05, 0.05);
     this.smoke.spawn(p, v, life * rand(0.8, 1.2), size, { grow: 2.2, drag: 1.0, grav: -0.6, color: new THREE.Color(g, g * 0.95, g * 0.9) });
   }
 
   steam(p: THREE.Vector3, size: number, n: number) {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0, m = thin(n); i < m; i++) {
       this.smoke.spawn(p.clone().add(new THREE.Vector3(rand(-0.3, 0.3), 0.1, rand(-0.3, 0.3))), new THREE.Vector3(rand(-0.4, 0.4), rand(1.2, 2.4), rand(-0.4, 0.4)),
         rand(1.2, 2.2), size * rand(0.7, 1.3), { grow: 2.5, drag: 1.2, grav: -0.5, color: new THREE.Color(0.85, 0.85, 0.86) });
     }
   }
 
   drop(p: THREE.Vector3, v: THREE.Vector3, s: number) {
+    if (!keep()) return;
     this.drops.spawn(p, v, s);
   }
 
@@ -326,6 +334,7 @@ export class FX {
   }
 
   flash(p: THREE.Vector3, power: number, life = 0.5, color = 0xff7a2a) {
+    if (!quality.skillLights) return;
     const l = this.lights.reduce((a, b) => (a.t / a.life > b.t / b.life ? a : b));
     l.l.position.copy(p);
     l.l.color.setHex(color);
@@ -360,13 +369,13 @@ export class FX {
     for (const l of this.lights) {
       l.t += dt;
       const k = Math.min(1, l.t / l.life);
-      l.l.intensity = l.power * (1 - k) * (1 - k) * (0.85 + Math.random() * 0.3);
+      l.l.intensity = quality.skillLights ? l.power * (1 - k) * (1 - k) * (0.85 + Math.random() * 0.3) : 0;
     }
     for (let i = this.emitters.length - 1; i >= 0; i--) {
       const e = this.emitters[i];
       if (this.time > e.until) { this.emitters.splice(i, 1); continue; }
       const left = (e.until - this.time);
-      e.acc += dt * e.rate * Math.min(1, left / 2);
+      e.acc += dt * e.rate * Math.min(1, left / 2) * quality.fx;
       while (e.acc > 1) {
         e.acc -= 1;
         const p = e.p.clone().add(new THREE.Vector3(rand(-e.r, e.r), 0.1, rand(-e.r, e.r)));

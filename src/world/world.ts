@@ -20,6 +20,7 @@ import { buildShip, hullSpec, type ShipType } from './ships';
 import { Gulls, LighthouseBeam, Smoke, makeFlag, makeFlagMaterial } from './life';
 import { CollisionWorld } from '../game/collision';
 import { setColliderTarget } from './colliders';
+import { quality } from '../quality';
 
 export interface ShipInstance {
   obj: THREE.Group;
@@ -204,9 +205,9 @@ export async function buildWorld(progress: Progress): Promise<World> {
     root.add(m);
     flagMeshes.push(m);
   }
-  const smoke = new Smoke(ctx.chimneys.filter((_, i) => i % 3 === 0).slice(0, 160));
+  const smoke = new Smoke(ctx.chimneys.filter((_, i) => i % 3 === 0).slice(0, quality.smoke));
   root.add(smoke.points);
-  const gulls = new Gulls(46, [
+  const gulls = new Gulls(quality.gulls, [
     new THREE.Vector3(-40, 0, 90), new THREE.Vector3(150, 0, 80), new THREE.Vector3(LIGHTHOUSE.x, 0, LIGHTHOUSE.z),
     new THREE.Vector3(FORT.x, 0, FORT.z), new THREE.Vector3(ISLET.x, 0, ISLET.z),
   ]);
@@ -222,7 +223,7 @@ export async function buildWorld(progress: Progress): Promise<World> {
     new THREE.Vector3(CHURCH.x, 0, CHURCH.z + 30), new THREE.Vector3(TOWNHALL.x - 12, 0, TOWNHALL.z),
     new THREE.Vector3(-20, 0, -8),
   ];
-  for (const p of lightSpots) {
+  for (const p of lightSpots.slice(0, quality.nightLights)) {
     const l = new THREE.PointLight(0xffb060, 0, 32, 1.8);
     l.position.set(p.x, terrainHeight(p.x, p.z) + 4.5, p.z);
     root.add(l);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skillLight } from './lightutil';
 import { Skill, type SkillCtx } from './skill';
 import { makeMagmaMaterial, makeMagmaUniforms } from '../fx/magmaMaterial';
 import { terrainHeight } from '../../world/terrain';
@@ -59,7 +60,7 @@ export class MagmaEruption extends Skill {
   private erupt: { c: THREE.Vector3; t: number; ring: number; pending: { at: number; p: THREE.Vector3; s: number }[] } | null = null;
 
   init(ctx: SkillCtx) {
-    this.light = new THREE.PointLight(0xff6a20, 0, 40, 1.6);
+    this.light = skillLight(0xff6a20, 40, 1.6);
     ctx.scene.add(this.light);
     this.ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 4), makeMagmaMaterial(this.ballU));
     this.ball.castShadow = true;

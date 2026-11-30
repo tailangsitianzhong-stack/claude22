@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { skillLight } from './lightutil';
 import { Skill, type SkillCtx } from './skill';
 import { makeMagmaMaterial, makeMagmaUniforms } from '../fx/magmaMaterial';
 
@@ -54,7 +55,7 @@ export class MagmaSlide extends Skill {
       add(b, 0, -0.03, 0.035, 0.1, 0.072, 0.155, true);
       add(b, 0, 0.07, 0, 0.088, 0.08, 0.09, true); // くるぶし
     }
-    this.light = new THREE.PointLight(0xff6a20, 0, 7, 1.8);
+    this.light = skillLight(0xff6a20, 7, 1.8);
     ctx.scene.add(this.light);
     // 壁に焼き付く手形
     ctx.player.climber.onHandPrint = (p, n) => ctx.fx.decal(p, 0.55, n, { hot: 0.9, cool: 2.2 });

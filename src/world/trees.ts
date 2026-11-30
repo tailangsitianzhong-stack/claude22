@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RNG, Simplex2 } from '../core/noise';
+import { quality } from '../quality';
 
 /**
  * 木々はインスタンス描画。樹種ごとに「幹」と「葉の塊」パーツを持つ。
@@ -98,6 +99,11 @@ transformed.z += sw * 0.6 * (position.y + 1.0);
   trunks: [number, number, number, number][] = [];
 
   add(sp: Species, x: number, y: number, z: number, scale: number, rng: RNG, tint?: number) {
+    // 画質に応じて間引く（場所から決まる固定の判定なので、毎回同じ木が残る）。街の中の大きな木は残す
+    if (quality.vegetation < 1 && sp !== 'plane') {
+      const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+      if (h > quality.vegetation) return;
+    }
     const tr: Partial<Record<Species, number>> = { plane: 0.4, cypress: 0.35, olive: 0.35, pine: 0.35, fruit: 0.22 };
     if (tr[sp]) this.trunks.push([x, z, tr[sp]! * scale, y]);
     const base: Record<Species, number[]> = {

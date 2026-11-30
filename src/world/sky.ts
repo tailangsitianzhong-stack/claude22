@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { smoothstep, clamp } from '../core/noise';
-import { isTouch } from '../touch';
+import { quality } from '../quality';
 
 /**
  * 空・太陽・月・星・霧・環境光を時刻（0..24 時）から一括で決める。
@@ -35,8 +35,9 @@ export class SkySystem {
     const u = this.sky.material.uniforms;
     u.turbidity.value = 5;
     u.rayleigh.value = 1.4;
-    u.mieCoefficient.value = 0.004;
-    u.mieDirectionalG.value = 0.82;
+    // 太陽のまわりのにじみ（Mie 散乱）：係数を下げ、指向性を下げて円盤の周りが広く白く光らないようにする
+    u.mieCoefficient.value = 0.0018;
+    u.mieDirectionalG.value = 0.7;
     u.cloudCoverage.value = 0.42;
     u.cloudDensity.value = 0.5;
     u.cloudScale.value = 0.00022;
@@ -44,12 +45,19 @@ export class SkySystem {
     u.uSkyScale = { value: 0.08 };
     u.uFogColor = { value: new THREE.Color(0.7, 0.78, 0.88) };
     u.uFogMix = { value: 1 };
+    u.uSunCap = { value: 1.1 }; // 太陽まわりの最大の明るさ（これ以上は白飛びするので頭打ちにする）
     const skyMat = this.sky.material;
     skyMat.fragmentShader = skyMat.fragmentShader
-      .replace('uniform float time;', 'uniform float time;\nuniform float uSkyScale;\nuniform vec3 uFogColor;\nuniform float uFogMix;')
+      .replace('uniform float time;', 'uniform float time;\nuniform float uSkyScale;\nuniform float uSunCap;\nuniform vec3 uFogColor;\nuniform float uFogMix;')
       .replace('gl_FragColor = vec4( texColor, 1.0 );', `vec3 fdir = normalize( vWorldPosition - cameraPosition );
       float hz = 1.0 - smoothstep( -0.02, 0.16, fdir.y );
-      gl_FragColor = vec4( mix( texColor * uSkyScale, uFogColor, hz * uFogMix ), 1.0 );`);
+      // 太陽の方向だけ明るさを抑える（まぶしさ対策）。環境反射用の描画（uFogMix = 0）には掛けない
+      float sunCos = dot( fdir, normalize( vSunDirection ) );
+      float nearSun = smoothstep( 0.9, 0.9995, sunCos ) * uFogMix;
+      vec3 skyCol = texColor * uSkyScale;
+      float lum = dot( skyCol, vec3( 0.3, 0.59, 0.11 ) );
+      skyCol *= mix( 1.0, min( 1.0, uSunCap / max( lum, 1e-4 ) ), nearSun );
+      gl_FragColor = vec4( mix( skyCol, uFogColor, hz * uFogMix ), 1.0 );`);
     // 遠クリップ面ぎりぎりで一部の三角形が欠ける問題を避ける：球にして z をわずかに手前へ
     skyMat.vertexShader = skyMat.vertexShader.replace('gl_Position.z = gl_Position.w;', 'gl_Position.z = gl_Position.w * 0.99995;');
     this.sky.geometry.dispose();
@@ -63,10 +71,11 @@ export class SkySystem {
     this.pmrem = new THREE.PMREMGenerator(renderer);
 
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(isTouch ? 2048 : 4096, isTouch ? 2048 : 4096);
+    this.sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
+    this.sun.castShadow = quality.shadows;
     const sc = this.sun.shadow.camera;
-    sc.left = -170; sc.right = 170; sc.top = 170; sc.bottom = -170;
+    const SR = quality.shadowRange;
+    sc.left = -SR; sc.right = SR; sc.top = SR; sc.bottom = -SR;
     sc.near = 10; sc.far = 1400;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
@@ -181,7 +190,8 @@ export class SkySystem {
     u.turbidity.value = 4 + golden * 4;
     u.time.value = time;
     // 低い太陽では空全体が暗くなるので、夕焼け・朝焼けの空を少し持ち上げる
-    u.uSkyScale.value = 0.08 * (1 + golden * 1.1);
+    u.uSkyScale.value = 0.08 * (1 + golden * 0.6);
+    u.uSunCap.value = 1.1 - golden * 0.35;
     u.showSunDisc.value = sy > -0.05 ? 1 : 0;
 
     const moonDir = new THREE.Vector3(-this.sunDir.x, Math.max(0.25, -this.sunDir.y), -this.sunDir.z * 0.6 + 0.2).normalize();
@@ -194,10 +204,10 @@ export class SkySystem {
       this.sun.intensity = 0.38 * this.night;
     } else {
       this.sun.color.copy(sunCol);
-      this.sun.intensity = 2.8 * this.day * (1 + golden * 0.5);
+      this.sun.intensity = 2.8 * this.day * (1 + golden * 0.25);
     }
     // 影カメラは注視点の周りに追従（テクセル単位でスナップしてチラつきを防ぐ）
-    const snap = 340 / 4096;
+    const snap = (2 * quality.shadowRange) / quality.shadowMap;
     const fx = Math.round(focus.x / snap) * snap, fz = Math.round(focus.z / snap) * snap;
     this.sun.target.position.set(fx, focus.y, fz);
     this.sun.position.set(fx, focus.y, fz).addScaledVector(lightDir, 600);
@@ -226,7 +236,7 @@ export class SkySystem {
     this.sky.position.copy(camera.position);
 
     // 露出
-    this.renderer.toneMappingExposure = this.exposure * (1 + this.night * 0.9 + golden * 0.6);
+    this.renderer.toneMappingExposure = this.exposure * (1 + this.night * 0.9 + golden * 0.3);
 
     // 環境マップ（反射）を時刻が変わったら更新
     const cc = u.cloudCoverage.value as number;

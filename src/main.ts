@@ -21,6 +21,7 @@ import { MagmaMeteor } from './game/skills/magma4';
 import { MagmaSlide } from './game/skills/magma0';
 import { FORT, STREETS } from './world/layout';
 import { TouchUI, isTouch } from './touch';
+import { quality, QUALITY, setQuality, type QualityName } from './quality';
 import './style.css';
 
 const params = new URLSearchParams(location.search);
@@ -34,10 +35,10 @@ const progress = async (text: string, frac: number) => {
   await new Promise((r) => requestAnimationFrame(() => r(null)));
 };
 
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+const renderer = new THREE.WebGLRenderer({ antialias: quality.msaa === 0, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, quality.maxPixelRatio));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = quality.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -57,10 +58,10 @@ const settings = {
   clouds: 0.42,
   fog: 1,
   waves: waterState.scale,
-  shadows: true,
-  bloom: true,
-  bloomStrength: 0.45,
-  resolution: isTouch ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5),
+  shadows: quality.shadows,
+  bloom: quality.bloom,
+  bloomStrength: 0.32,
+  resolution: Math.min(devicePixelRatio, quality.maxPixelRatio),
   /** スローモーション（演出の確認用） */
   timeScale: Number(params.get('slow') ?? 1),
 };
@@ -126,7 +127,7 @@ async function main() {
   }
 
   // ポストエフェクト（MSAA 付きの HDR バッファ + ブルーム）
-  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: isTouch ? 2 : 4 });
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: quality.msaa });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   // 念のため HDR 値を制限（NaN/極端な値が 1 画素でもあるとブルームが画面全体を白く滲ませる）
@@ -138,7 +139,7 @@ async function main() {
         if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
         gl_FragColor = vec4(clamp(c.rgb, 0.0, 40.0), c.a); }`,
   }));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), settings.bloomStrength, 0.32, 1.0);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), settings.bloomStrength, 0.3, 1.6);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -167,7 +168,10 @@ async function main() {
   const pre = { preset: '' };
   fT.add(pre, 'preset', Object.keys(presets)).name('プリセット').onChange((k: keyof typeof presets) => { settings.hours = presets[k]; hoursCtl.updateDisplay(); });
   const fG = gui.addFolder('画質');
-  fG.add(settings, 'shadows').name('影').onChange((v: boolean) => { sky.sun.castShadow = v; });
+  const qObj = { quality: quality.name };
+  fG.add(qObj, 'quality', { 高: 'high', 標準: 'medium', 軽量: 'low' }).name('画質プリセット（読み込み直し）').onChange((q: QualityName) => setQuality(q));
+  void QUALITY;
+  fG.add(settings, 'shadows').name('影').onChange((v: boolean) => { sky.sun.castShadow = v; renderer.shadowMap.enabled = v; scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; }); });
   fG.add(settings, 'bloom').name('ブルーム（光のにじみ）');
   fG.add(settings, 'bloomStrength', 0, 2, 0.01).name('ブルーム強度').onChange((v: number) => { bloom.strength = v; });
   fG.add(settings, 'resolution', 0.5, 2, 0.25).name('解像度').onChange(resize);
@@ -288,7 +292,7 @@ async function main() {
     sky.update(settings.hours, focus, camera, t);
     lightCol.copy(sky.sun.color).multiplyScalar(0.35 + sky.day * 0.65).lerp(new THREE.Color(0.25, 0.28, 0.35), sky.night * 0.8);
     world.update(t, sky.night, lightCol);
-    if (settings.bloom) composer.render(); else renderer.render(scene, camera);
+    if (settings.bloom && quality.msaa >= 0) composer.render(); else renderer.render(scene, camera);
     fpsAcc += dt; fpsN++;
     if (fpsAcc > 0.5) {
       fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
@@ -299,7 +303,7 @@ async function main() {
   };
   loop();
   if (params.get('mode') === 'play') rig.setMode('play');
-  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk, fx, skills, debug: { debugDogHead, STREETS, stepMover, PHYS, V3: THREE.Vector3 } };
+  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk, fx, skills, sky, debug: { debugDogHead, STREETS, stepMover, PHYS, V3: THREE.Vector3 } };
 }
 
 main().catch((e) => {
