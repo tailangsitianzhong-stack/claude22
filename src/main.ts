@@ -1,0 +1,182 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import GUI from 'lil-gui';
+import { buildWorld } from './world/world';
+import { SkySystem } from './world/sky';
+import { waterState } from './world/water';
+import { SPOTS } from './world/layout';
+import { CameraRig } from './controls';
+import './style.css';
+
+const params = new URLSearchParams(location.search);
+
+const loader = document.getElementById('loading')!;
+const bar = document.getElementById('bar')!;
+const label = document.getElementById('label')!;
+const progress = async (text: string, frac: number) => {
+  label.textContent = text;
+  bar.style.width = `${Math.round(frac * 100)}%`;
+  await new Promise((r) => requestAnimationFrame(() => r(null)));
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.getElementById('app')!.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 30000);
+const start = SPOTS[0];
+camera.position.set(...start.pos);
+
+const sky = new SkySystem(scene, renderer);
+
+const settings = {
+  hours: Number(params.get('t') ?? 17.2),
+  advance: false,
+  speed: 0.25,
+  clouds: 0.42,
+  fog: 1,
+  waves: waterState.scale,
+  shadows: true,
+  bloom: true,
+  bloomStrength: 0.45,
+  resolution: Math.min(devicePixelRatio, 1.5),
+};
+
+async function main() {
+  const world = await buildWorld(progress);
+  scene.add(world.root);
+
+  const rig = new CameraRig(camera, renderer.domElement, world.buildings);
+  rig.orbit.target.set(...start.target);
+  const spot = params.get('spot');
+  if (spot) {
+    const s = SPOTS.find((q) => q.name === spot) ?? SPOTS[Number(spot)] ?? start;
+    camera.position.set(...s.pos);
+    rig.orbit.target.set(...s.target);
+  }
+  if (params.get('cam')) {
+    const c = params.get('cam')!.split(',').map(Number);
+    camera.position.set(c[0], c[1], c[2]);
+    rig.orbit.target.set(c[3], c[4], c[5]);
+  }
+
+  // ポストエフェクト（MSAA 付きの HDR バッファ + ブルーム）
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  // 念のため HDR 値を制限（NaN/極端な値が 1 画素でもあるとブルームが画面全体を白く滲ませる）
+  composer.addPass(new ShaderPass({
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tDiffuse, vUv);
+        if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+        gl_FragColor = vec4(clamp(c.rgb, 0.0, 40.0), c.a); }`,
+  }));
+  const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), settings.bloomStrength, 0.5, 1.0);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  const resize = () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(settings.resolution);
+    renderer.setSize(innerWidth, innerHeight);
+    composer.setPixelRatio(settings.resolution);
+    composer.setSize(innerWidth, innerHeight);
+  };
+  addEventListener('resize', resize);
+  resize();
+
+  // ---- UI ----
+  const gui = new GUI({ title: 'ステージ設定' });
+  const fT = gui.addFolder('時刻と天候');
+  const hoursCtl = fT.add(settings, 'hours', 0, 24, 0.05).name('時刻');
+  fT.add(settings, 'advance').name('時間を進める');
+  fT.add(settings, 'speed', 0.02, 2, 0.01).name('進む速さ (時/秒)');
+  fT.add(settings, 'clouds', 0, 1, 0.01).name('雲の量').onChange((v: number) => { sky.sky.material.uniforms.cloudCoverage.value = v; });
+  fT.add(settings, 'fog', 0, 3, 0.01).name('もや').onChange((v: number) => { sky.fogBase = 0.0011 * v; });
+  fT.add(settings, 'waves', 0, 1.6, 0.01).name('波の高さ').onChange((v: number) => { waterState.scale = v; });
+  const presets = { 夜明け: 5.9, 朝: 8.5, 正午: 12.5, 夕暮れ: 17.6, 夜: 22 };
+  const pre = { preset: '' };
+  fT.add(pre, 'preset', Object.keys(presets)).name('プリセット').onChange((k: keyof typeof presets) => { settings.hours = presets[k]; hoursCtl.updateDisplay(); });
+  const fG = gui.addFolder('画質');
+  fG.add(settings, 'shadows').name('影').onChange((v: boolean) => { sky.sun.castShadow = v; });
+  fG.add(settings, 'bloom').name('ブルーム（光のにじみ）');
+  fG.add(settings, 'bloomStrength', 0, 2, 0.01).name('ブルーム強度').onChange((v: number) => { bloom.strength = v; });
+  fG.add(settings, 'resolution', 0.5, 2, 0.25).name('解像度').onChange(resize);
+  const modeObj = { mode: 'orbit' };
+  const modeCtl = gui.add(modeObj, 'mode', { 俯瞰: 'orbit', 飛行: 'fly', 歩行: 'walk' }).name('視点 [1/2/3]').onChange((m: 'orbit' | 'fly' | 'walk') => rig.setMode(m));
+  rig.onModeChange = (m) => { modeObj.mode = m; modeCtl.updateDisplay(); updateHelp(); };
+  if (params.has('nogui')) gui.hide();
+
+  // 名所ボタン
+  const spots = document.getElementById('spots')!;
+  for (const s of SPOTS) {
+    const btn = document.createElement('button');
+    btn.textContent = s.name;
+    btn.onclick = () => rig.flyTo(new THREE.Vector3(...s.pos), new THREE.Vector3(...s.target));
+    spots.appendChild(btn);
+  }
+  const help = document.getElementById('help')!;
+  const updateHelp = () => {
+    help.innerHTML = rig.mode === 'orbit'
+      ? '<b>俯瞰</b> ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム　<kbd>2</kbd> 飛行 <kbd>3</kbd> 歩行'
+      : rig.mode === 'fly'
+        ? '<b>飛行</b> クリックで視点操作 / <kbd>W A S D</kbd> 移動 <kbd>E</kbd><kbd>Q</kbd> 上下 <kbd>Shift</kbd> 加速 / <kbd>1</kbd> 俯瞰'
+        : '<b>歩行</b> クリックで視点操作 / <kbd>W A S D</kbd> 歩く <kbd>Shift</kbd> 走る <kbd>Space</kbd> ジャンプ / <kbd>1</kbd> 俯瞰';
+  };
+  updateHelp();
+  const info = document.getElementById('info')!;
+  const st = world.stats;
+
+  loader.classList.add('done');
+  setTimeout(() => loader.remove(), 900);
+
+  const clock = new THREE.Timer();
+  let t = 0;
+  let fpsAcc = 0, fpsN = 0, fps = 0;
+  const focus = new THREE.Vector3();
+  const lightCol = new THREE.Color();
+  renderer.info.autoReset = false;
+  const loop = () => {
+    renderer.info.reset();
+    clock.update();
+    const dt = Math.min(0.05, clock.getDelta());
+    t += dt;
+    if (settings.advance) {
+      settings.hours = (settings.hours + dt * settings.speed) % 24;
+      hoursCtl.updateDisplay();
+    }
+    rig.update(dt);
+    rig.focus(focus);
+    sky.update(settings.hours, focus, camera, t);
+    lightCol.copy(sky.sun.color).multiplyScalar(0.35 + sky.day * 0.65).lerp(new THREE.Color(0.25, 0.28, 0.35), sky.night * 0.8);
+    world.update(t, sky.night, lightCol);
+    if (settings.bloom) composer.render(); else renderer.render(scene, camera);
+    fpsAcc += dt; fpsN++;
+    if (fpsAcc > 0.5) {
+      fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
+      const h = Math.floor(settings.hours), m = Math.floor((settings.hours % 1) * 60);
+      info.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}  ·  ${fps.toFixed(0)} fps  ·  建物 ${st.buildings} 棟  ·  木 ${st.trees} 本  ·  船 ${st.ships} 隻  ·  描画 ${renderer.info.render.calls} 回/フレーム`;
+    }
+    requestAnimationFrame(loop);
+  };
+  loop();
+  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene };
+}
+
+main().catch((e) => {
+  label.textContent = `エラー: ${e?.message ?? e}`;
+  console.error(e);
+});
