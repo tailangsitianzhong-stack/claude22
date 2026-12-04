@@ -303,7 +303,7 @@ async function main() {
   };
   loop();
   if (params.get('mode') === 'play') rig.setMode('play');
-  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk, fx, skills, sky, debug: { debugDogHead, STREETS, stepMover, PHYS, V3: THREE.Vector3, THREE } };
+  (window as unknown as { __stage: unknown }).__stage = { world, camera, rig, settings, renderer, scene, player, folk, fx, skills, sky, debug: { debugDogHead, STREETS, stepMover, PHYS, V3: THREE.Vector3 } };
 }
 
 main().catch((e) => {
