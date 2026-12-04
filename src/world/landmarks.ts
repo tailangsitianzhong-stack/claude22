@@ -129,6 +129,10 @@ export function buildChurch(ctx: CityContext) {
   b.box('trim', 0, 13.1, -L / 2 - 0.01, 14.2, 0.4, 0.6);
   // 交差部のドーム
   const domeY = ridge + 0.6;
+  // 交差部の四角い台座：八角のドラムを屋根の上に浮かせず、壁の上から立ち上げる
+  b.box('ashlar', 0, (H + domeY + 0.3) / 2, -8, 13, domeY + 0.3 - H, 13);
+  b.box('trim', 0, domeY + 0.35, -8, 13.6, 0.5, 13.6);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box('trim', sx * 6.3, (H + domeY) / 2, -8 + sz * 6.3, 0.6, domeY - H, 0.6);
   const drum = b.cached('drum', () => new THREE.CylinderGeometry(5.6, 5.8, 6, 8, 1));
   b.geom('ashlar', drum, 0, domeY + 3, -8, { ry: Math.PI / 8 });
   for (let i = 0; i < 8; i++) {
@@ -277,6 +281,7 @@ export function buildChurch(ctx: CityContext) {
   col.roof('gable', cxw, czw - 8, TW + 0.4, TL + 1.4, 0, Y + TH + 0.4, Y + TH + 0.5 + 0.55 * (TL / 2 + 0.6) + 0.2);
   col.circle(cxw, czw - L / 2, 7.0, Y, Y + 13.2);
   for (const [r, h] of [[6.2, 1.6], [5.0, 2.9], [3.2, 3.9]]) col.circle(cxw, czw - L / 2, r, Y + 13, Y + 13 + h);
+  col.box(cxw, czw - 8, 13.6, 13.6, 0, Y + H, Y + domeY + 0.6);
   col.circle(cxw, czw - 8, 5.9, Y + domeY, Y + domeY + 6.5);
   for (const [r, h] of [[6.2, 2.4], [5.3, 4.6], [4.0, 6.4], [2.4, 7.4]]) col.circle(cxw, czw - 8, r, Y + domeY + 6.4, Y + domeY + 6.4 + h);
   col.circle(cxw, czw - 8, 1.5, Y + domeY + 13.3, Y + domeY + 17.8);
@@ -388,7 +393,8 @@ export function buildTownHall(ctx: CityContext, flags: FlagSpot[]) {
   // 寄棟屋根
   hipLocal(b, 'slate', W + 0.8, D + 0.8, top + 0.4, 4.4);
   // 屋上の小塔（クーポラ）
-  b.box('trim', 0, top + 4.9, 0, 3.2, 1.0, 3.2);
+  // 屋根の勾配に埋めて浮かないように、台座を下まで伸ばす
+  b.box('trim', 0, top + 4.4, 0, 3.2, 2.0, 3.2);
   b.cylinder('painted', 0, top + 6.6, 0, 1.5, 1.5, 2.6, 8, { color: 0xf0ece4 });
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
@@ -643,6 +649,7 @@ export function buildFort(ctx: CityContext, flags: FlagSpot[], cannons: THREE.Ve
     b.push(rcx, 0, rcz, ry);
     b.quad('rubble', V(1.75, y0, -6), V(-1.75, y0, -6), V(-1.75, yt, 6), V(1.75, yt, 6));
     b.tri('rubble', V(1.75, y0, -6), V(1.75, yt, 6), V(1.75, y0, 6));
+    b.tri('rubble', V(-1.75, y0, 6), V(-1.75, yt, 6), V(-1.75, y0, -6));
     b.quad('rubble', V(-1.75, y0, 6), V(1.75, y0, 6), V(1.75, yt, 6), V(-1.75, yt, 6));
     b.pop();
     col.ramp(cx + rcx, cz + rcz, 3.5, 12, ry, y0, yt);

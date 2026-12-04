@@ -534,7 +534,12 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
     ridgeY = gableRoof(b, roofKey, wallKey, wallColor, effD, w, roofBase, pitch * w / 2, 0.35, 0.5);
     b.pop();
     // 妻面の小窓（屋根裏）
-    windowUnit(b, 0, roofBase + 0.6, 0.8, 1.1, effD / 2 + jetty / 2, { lit: lit(), shutters: null, shuttersClosed: false, trimKey, keystone: false, flower: false, rng });
+    // 窓（枠込みで幅 約 1.2m）が三角の妻面に収まる高さだけ使う。収まらなければ付けない
+    const ph = ridgeY - roofBase;
+    const attic = Math.min(1.1, ph * (1 - 1.3 / w) - 0.85);
+    if (attic >= 0.45) {
+      windowUnit(b, 0, roofBase + 0.45, 0.8, attic, effD / 2 + jetty / 2, { lit: lit(), shutters: null, shuttersClosed: false, trimKey, keystone: false, flower: false, rng });
+    }
     chimney(ctx, chimKey, chimCol, rng.range(-0.5, 0.5), roofBase, -effD / 2 + 1.0, ridgeY + 0.6);
   } else if (p.roof === 'hip') {
     ridgeY = hipRoof(b, roofKey, w, d, roofBase, pitch * d / 2);
@@ -558,8 +563,12 @@ export function buildHouse(ctx: CityContext, p: HousePlan) {
     const yHi = roofBase + d * pitch, yLo = roofBase - 0.1;
     b.quad(roofKey, _p(-X, yLo, D), _p(X, yLo, D), _p(X, yHi, -D), _p(-X, yHi, -D));
     b.quad(roofKey, _p(X, yLo - 0.08, D), _p(-X, yLo - 0.08, D), _p(-X, yHi - 0.08, -D), _p(X, yHi - 0.08, -D));
-    b.box(wallKey, 0, roofBase + (d * pitch) / 2, -d / 2 + 0.1, w, d * pitch, 0.2, { color: wallColor });
-    for (const sx of [-1, 1]) b.tri(wallKey, _p(sx * w / 2, roofBase, d / 2), _p(sx * w / 2, roofBase, -d / 2), _p(sx * w / 2, roofBase + d * pitch, -d / 2), wallColor);
+    // 屋根の下に収まる高さにする（はみ出すと屋根の上に壁の端がのぞく）
+    const rise = d * pitch - 0.22;
+    b.box(wallKey, 0, roofBase + rise / 2, -d / 2 + 0.1, w, rise, 0.2, { color: wallColor });
+    // 両側の三角の壁（左右で頂点の順番を逆にして、どちらも外向きにする）
+    b.tri(wallKey, _p(w / 2, roofBase - 0.12, d / 2), _p(w / 2, roofBase - 0.12, -d / 2), _p(w / 2, roofBase + rise, -d / 2), wallColor);
+    b.tri(wallKey, _p(-w / 2, roofBase - 0.12, -d / 2), _p(-w / 2, roofBase - 0.12, d / 2), _p(-w / 2, roofBase + rise, -d / 2), wallColor);
     ridgeY = yHi;
     cRamp(0, 0, 2 * X, 2 * D, yHi + 0.05, yLo + 0.05, 0, 0.3);
   }

@@ -140,7 +140,8 @@ export function buildShip(specs: Record<string, MaterialSpec>, type: ShipType, o
     const y0 = deckY(t0), y1 = deckY(t1);
     const w0 = halfBeam(t0, s) * 0.92, w1 = halfBeam(t1, s) * 0.92;
     const z0 = (t0 - 0.5) * s.L, z1 = (t1 - 0.5) * s.L;
-    b.quad('wood', V(-w0, y0, z0), V(w0, y0, z0), V(w1, y1, z1), V(-w1, y1, z1));
+    // 上向きの面になる順番（反時計回り・上から見て）
+    b.quad('wood', V(-w0, y0, z0), V(-w1, y1, z1), V(w1, y1, z1), V(w0, y0, z0));
   }
   // 船尾の板（トランサム）
   const tz = -s.L / 2;

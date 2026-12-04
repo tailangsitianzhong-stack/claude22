@@ -181,7 +181,19 @@ export function planTown(seed = 1789): TownPlan {
 /** 郊外の農家・漁師小屋 */
 export function planCountryside(rng: RNG, startId: number): HousePlan[] {
   const out: HousePlan[] = [];
+  // 道の上には建てない（建物の対角線の半分 + 道幅の半分より近ければ飛ばす）
+  const onRoad = (x: number, z: number, w: number, d: number) => {
+    const r = Math.hypot(w, d) / 2 + 0.8;
+    for (const st of STREETS) for (let i = 0; i < st.pts.length - 1; i++) {
+      const [ax, az] = st.pts[i], [bx, bz] = st.pts[i + 1];
+      const dx = bx - ax, dz = bz - az;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < st.width / 2 + r) return true;
+    }
+    return false;
+  };
   const add = (x: number, z: number, ry: number, kind: HousePlan['kind'], w: number, d: number, floors: number, style: WallStyle, roof: RoofType) => {
+    if (onRoad(x, z, w, d)) return;
     out.push({ id: startId++, kind, x, z, ry, w, d, floors, style, roof, roofMat: rng.chance(0.7) ? 'roofTile' : 'slate', shop: false, detached: true, seed: rng.int(1, 1e9) });
   };
   // 東の浜の漁師小屋

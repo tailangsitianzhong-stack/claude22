@@ -98,7 +98,11 @@ transformed.z += sw * 0.6 * (position.y + 1.0);
   /** 幹の位置（当たり判定用）: x, z, 半径, 根元の高さ */
   trunks: [number, number, number, number][] = [];
 
+  /** ここに植えてはいけない場所（建物の中など）なら true を返す関数 */
+  reject?: (x: number, z: number, y: number, r: number) => boolean;
+
   add(sp: Species, x: number, y: number, z: number, scale: number, rng: RNG, tint?: number) {
+    if (this.reject?.(x, z, y, sp === 'bush' || sp === 'vine' ? 0.4 : 0.8)) return;
     // 画質に応じて間引く（場所から決まる固定の判定なので、毎回同じ木が残る）。街の中の大きな木は残す
     if (quality.vegetation < 1 && sp !== 'plane') {
       const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;

@@ -99,6 +99,15 @@ export async function buildWorld(progress: Progress): Promise<World> {
   buildStreets(b);
 
   await progress('街灯・市場・庭・木々を配置中…', 0.74);
+  // ここまでに建てた建物・名所の当たり判定で、木・石垣・柵・街灯が建物にめり込まないようにする
+  col.finalize();
+  const blocked = (x: number, z: number, y: number, r = 0.6) => {
+    for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+      for (const h of [0.6, 2.2]) if (col.solidAt(x + dx, y + h, z + dz)) return true;
+    }
+    return false;
+  };
+  veg.reject = blocked;
   // 通りの街灯
   for (const s of STREETS) {
     if (s.kind === 'road') continue;
@@ -110,7 +119,7 @@ export async function buildWorld(progress: Progress): Promise<World> {
       for (let t = 13 - acc; t < len; t += 28) {
         const off = s.width / 2 - 0.35;
         const x = ax + dx * t - dz * off * side, z = az + dz * t + dx * off * side;
-        if (z < 31) lamps.push(lampPost(b, x, z));
+        if (z < 31 && !blocked(x, z, terrainHeight(x, z), 0.45)) lamps.push(lampPost(b, x, z));
         side = -side;
       }
       acc = (acc + len) % 28;
@@ -145,7 +154,7 @@ export async function buildWorld(progress: Progress): Promise<World> {
 
   col.tag = 'country';
   await progress('郊外の丘：オリーブ畑・葡萄畑・石垣…', 0.8);
-  scatterCountryside(veg, b, rng);
+  scatterCountryside(veg, b, rng, (x, z) => blocked(x, z, terrainHeight(x, z), 0.5));
 
   col.tag = 'rock';
   await progress('磯の岩を配置中…', 0.84);
@@ -296,7 +305,7 @@ const FARMS: [number, number][] = [
   [-60, -215], [-110, -240], [30, -230], [200, -105], [230, -150], [-230, -60], [-260, -120], [170, -40], [-200, -190], [80, -260],
 ];
 
-function scatterCountryside(veg: Vegetation, b: Batcher, rng: RNG) {
+function scatterCountryside(veg: Vegetation, b: Batcher, rng: RNG, inBuilding: (x: number, z: number) => boolean) {
   const inTown = (x: number, z: number, m = 6) => x > TOWN.x0 - m && x < TOWN.x1 + m && z > TOWN.z0 - m && z < TOWN.z1 + 12;
   const nearFarm = (x: number, z: number, r: number) => FARMS.some(([fx, fz]) => (x - fx) ** 2 + (z - fz) ** 2 < r * r);
   const special = (x: number, z: number) =>
@@ -350,12 +359,12 @@ function scatterCountryside(veg: Vegetation, b: Batcher, rng: RNG) {
     const L = rng.range(40, 90);
     const pts: [number, number][] = [];
     for (let i = 0; i <= 4; i++) pts.push([x + Math.cos(a) * (i / 4) * L + rng.range(-2, 2), z + Math.sin(a) * (i / 4) * L + rng.range(-2, 2)]);
-    stoneWall(b, pts, 1.1, (x, z) => nearRoad(x, z, 1.5));
+    stoneWall(b, pts, 1.1, (x, z) => nearRoad(x, z, 1.5) || inBuilding(x, z));
   }
   // 農家の柵
   for (const [fx, fz] of FARMS) {
     const r = 15;
-    fence(b, [[fx - r, fz - r], [fx + r, fz - r], [fx + r, fz + r * 0.2]], (x, z) => nearRoad(x, z, 1.2));
+    fence(b, [[fx - r, fz - r], [fx + r, fz - r], [fx + r, fz + r * 0.2]], (x, z) => nearRoad(x, z, 1.2) || inBuilding(x, z));
   }
   // 風車の周りの粉袋
   const wg = terrainHeight(WINDMILL.x + 6, WINDMILL.z + 4);

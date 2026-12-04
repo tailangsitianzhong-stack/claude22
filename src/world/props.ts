@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Batcher } from '../core/batcher';
 import { RNG } from '../core/noise';
 import { terrainHeight } from './terrain';
@@ -183,12 +184,17 @@ export function garden(b: Batcher, x: number, z: number, rng: RNG) {
 /** 岩（磯・崖下）*/
 export function rock(b: Batcher, x: number, y: number, z: number, s: number, rng: RNG) {
   const g = b.cached(`rock${rng.int(0, 3)}`, () => {
-    const geo = new THREE.DodecahedronGeometry(1, 1);
+    // 頂点を共有させてから歪ませる（面ごとに別々に歪ませると、面の間にすき間ができて穴が見える）
+    const base = new THREE.DodecahedronGeometry(1, 1);
+    base.deleteAttribute('normal');
+    base.deleteAttribute('uv');
+    const geo = mergeVertices(base);
     const p = geo.getAttribute('position');
-    const r2 = new RNG(p.count);
+    const seed = rng.int(0, 999);
     for (let i = 0; i < p.count; i++) {
-      const k = 0.75 + r2.next() * 0.45;
-      p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.75, p.getZ(i) * k);
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const k = 0.75 + (Math.abs(Math.sin(x * 12.99 + y * 78.23 + z * 37.71 + seed) * 43758.5453) % 1) * 0.45;
+      p.setXYZ(i, x * k, y * k * 0.75, z * k);
     }
     geo.computeVertexNormals();
     return geo;
